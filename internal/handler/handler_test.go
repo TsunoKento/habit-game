@@ -658,6 +658,46 @@ func TestPostSettings_ShowsErrorsUnderTheirInputs(t *testing.T) {
 	)
 }
 
+func TestSettings_ErrorMessagesAreLinkedToTheirInputs(t *testing.T) {
+	t.Run("保存のエラー", func(t *testing.T) {
+		svc := &mockHabitService{
+			habits: threeSettingsHabits(),
+			settingsFn: func(context.Context, []model.Habit) error {
+				return &service.SettingsError{
+					Names: map[int64]error{1: service.ErrHabitNameEmpty},
+					Exps:  map[int64]error{2: service.ErrExpValueInvalid},
+				}
+			},
+		}
+
+		w := postForm(newTestHandler(svc), "/settings", "name_1=&exp_1=33&name_2=英語学習&exp_2=0&name_3=運動&exp_3=34")
+
+		body := w.Body.String()
+		assertInOrder(t, body, `name="name_1"`, `aria-describedby="name-error-1"`, `id="name-error-1"`)
+		assertInOrder(t, body, `name="exp_2"`, `aria-describedby="exp-error-2"`, `id="exp-error-2"`)
+		if got := strings.Count(body, "aria-describedby"); got != 2 {
+			t.Errorf("count of aria-describedby = %d, want 2 (only the inputs with errors)", got)
+		}
+	})
+
+	t.Run("追加のエラー", func(t *testing.T) {
+		svc := &mockHabitService{
+			habits: threeSettingsHabits(),
+			addFn:  func(context.Context, string) error { return service.ErrHabitNameEmpty },
+		}
+
+		w := postForm(newTestHandler(svc), "/habits", "name=")
+
+		assertInOrder(t, w.Body.String(), `aria-label="追加する習慣名"`, `aria-describedby="add-error"`, `id="add-error"`)
+	})
+
+	t.Run("エラーがないとき", func(t *testing.T) {
+		if body := getSettingsBody(t, threeSettingsHabits()); strings.Contains(body, "aria-describedby") {
+			t.Error("body contains aria-describedby without any error")
+		}
+	})
+}
+
 func TestPostSettings_TreatsNonNumericExpAsInvalid(t *testing.T) {
 	var got []model.Habit
 	svc := &mockHabitService{
