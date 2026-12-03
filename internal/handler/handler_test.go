@@ -1666,6 +1666,34 @@ func TestGetDay_ShowsEmptyStateWhenThereAreNoHabits(t *testing.T) {
 	}
 }
 
+func TestGetDay_HidesHabitsAddedAfterTheDay(t *testing.T) {
+	h := newDayHandlerWithHabits([]model.Habit{
+		{ID: 1, Name: "早起き", CreatedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, service.JST)},
+		{ID: 2, Name: "読書", CreatedAt: time.Date(2026, 3, 21, 0, 0, 0, 0, service.JST)},
+	}, habitDoneServiceStub{})
+
+	body := getBody(t, h, "/days/2026-03-20")
+
+	if !strings.Contains(body, "早起き") {
+		t.Error("body does not contain the habit added before the day")
+	}
+	if strings.Contains(body, "読書") {
+		t.Error("body contains the habit added after the day")
+	}
+}
+
+func TestGetDay_ShowsEmptyStateWhenAllHabitsWereAddedLater(t *testing.T) {
+	h := newDayHandlerWithHabits([]model.Habit{
+		{ID: 1, Name: "早起き", CreatedAt: time.Date(2026, 4, 1, 0, 0, 0, 0, service.JST)},
+	}, habitDoneServiceStub{})
+
+	body := getBody(t, h, "/days/2026-03-20")
+
+	if !strings.Contains(body, "習慣がありません") {
+		t.Error("body does not contain the empty-state message")
+	}
+}
+
 func TestGetDay_IgnoresUnknownErrorKey(t *testing.T) {
 	h := newDayHandler(habitDoneServiceStub{})
 

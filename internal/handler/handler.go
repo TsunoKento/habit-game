@@ -459,6 +459,7 @@ func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	habits = service.HabitsAddedBy(habits, date)
 
 	cards := make([]model.HabitCard, len(habits))
 	for i, hab := range habits {

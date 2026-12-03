@@ -59,7 +59,7 @@ func (s *HistoryService) BuildHistory(ctx context.Context, rangeType string) (*m
 
 	addedDates := make(map[int64]string, len(habits))
 	for _, h := range habits {
-		addedDates[h.ID] = h.CreatedAt.In(JST).Format(time.DateOnly)
+		addedDates[h.ID] = dateKey(h.CreatedAt)
 	}
 
 	var rows []model.HistoryRow
