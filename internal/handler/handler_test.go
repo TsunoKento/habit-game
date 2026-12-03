@@ -1625,6 +1625,41 @@ func TestPostDayHabitDone_RecordsAndRedirectsToDay(t *testing.T) {
 	}
 }
 
+func TestPostDayHabitDone_RedirectsWithErrorWhenHabitIsDeleted(t *testing.T) {
+	h := newDayHandler(habitDoneServiceStub{
+		markDoneOnFn: func(context.Context, int64, time.Time) error {
+			return fmt.Errorf("create daily record: %w", service.ErrHabitNotFound)
+		},
+	})
+
+	w := postForm(h, "/days/2026-03-20/habits/1/done", "")
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/days/2026-03-20?error=habit-deleted" {
+		t.Fatalf("Location = %q, want /days/2026-03-20?error=habit-deleted", location)
+	}
+}
+
+func TestGetDay_ShowsErrorAboveHabitList(t *testing.T) {
+	h := newDayHandler(habitDoneServiceStub{})
+
+	body := getBody(t, h, "/days/2026-03-20?error=habit-deleted")
+
+	assertInOrder(t, body, "<main>", "この習慣は削除されたため、達成できません", "早起き")
+}
+
+func TestGetDay_IgnoresUnknownErrorKey(t *testing.T) {
+	h := newDayHandler(habitDoneServiceStub{})
+
+	body := getBody(t, h, "/days/2026-03-20?error=unknown")
+
+	if strings.Contains(body, `role="alert"`) {
+		t.Error("body shows an error message for an unknown error key")
+	}
+}
+
 func TestPostDayHabitDone_ReturnsBadRequestForFutureDate(t *testing.T) {
 	h := newDayHandler(habitDoneServiceStub{
 		markDoneOnFn: func(ctx context.Context, habitID int64, date time.Time) error {

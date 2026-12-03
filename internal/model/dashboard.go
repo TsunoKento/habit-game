@@ -22,4 +22,7 @@ type DayData struct {
 	Date    string // 表示用（例: 2026年03月20日(金)）
 	DateKey string // URL 用（例: 2026-03-20）
 	Habits  []HabitCard
+	// Error is shown above the habit list, e.g. after trying to mark a
+	// deleted habit as done from a page opened before it was deleted.
+	Error string
 }

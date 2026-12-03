@@ -28,4 +28,6 @@
 
 `POST /habits/:id/done`・`POST /habits/:id/undone` は `/` にリダイレクトする。すでに削除した習慣だったときは `/?error=habit-deleted` にリダイレクトし、ダッシュボードにメッセージを表示する。
 
+`POST /days/:date/habits/:id/done` は `/days/:date` にリダイレクトする。すでに削除した習慣だったときは `/days/:date?error=habit-deleted` にリダイレクトし、過去日画面にメッセージを表示する。
+
 ※ Go の標準 `net/http` を使う場合はルーティング実装に合わせてパス設計を調整する。

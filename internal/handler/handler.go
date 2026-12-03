@@ -345,15 +345,21 @@ var dashboardErrors = map[string]string{
 	"habit-deleted": "この習慣は削除されたため、達成・取り消しできません",
 }
 
-// redirectAfterDoneChange redirects to the dashboard after done/undone. A
-// habit deleted since the page was opened is reported on the dashboard
-// instead of as an error page.
-func redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action string) {
+// dayErrors maps the error query parameter of /days/{date} to the message
+// shown above the habit list.
+var dayErrors = map[string]string{
+	"habit-deleted": "この習慣は削除されたため、達成できません",
+}
+
+// redirectAfterDoneChange redirects back to page after done/undone. A habit
+// deleted since the page was opened is reported on that page instead of as
+// an error page.
+func redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action, page string) {
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, page, http.StatusSeeOther)
 	case errors.Is(err, service.ErrHabitNotFound):
-		http.Redirect(w, r, "/?error=habit-deleted", http.StatusSeeOther)
+		http.Redirect(w, r, page+"?error=habit-deleted", http.StatusSeeOther)
 	default:
 		log.Printf("%s error: %v", action, err)
 		http.Error(w, "failed to "+action, http.StatusInternalServerError)
@@ -380,7 +386,7 @@ func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := h.habitDoneService.MarkDone(r.Context(), habitID)
-	redirectAfterDoneChange(w, r, err, "record habit completion")
+	redirectAfterDoneChange(w, r, err, "record habit completion", "/")
 }
 
 func (h *Handler) handleHabitUndone(w http.ResponseWriter, r *http.Request) {
@@ -390,7 +396,7 @@ func (h *Handler) handleHabitUndone(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := h.habitDoneService.MarkUndone(r.Context(), habitID)
-	redirectAfterDoneChange(w, r, err, "cancel habit completion")
+	redirectAfterDoneChange(w, r, err, "cancel habit completion", "/")
 }
 
 // render はテンプレートを 200 で書き出す。
@@ -467,6 +473,7 @@ func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 		Date:    formatDate(date),
 		DateKey: date.Format(time.DateOnly),
 		Habits:  cards,
+		Error:   dayErrors[r.URL.Query().Get("error")],
 	}
 	render(w, h.dayTmpl, data)
 }
@@ -488,11 +495,5 @@ func (h *Handler) handleDayHabitDone(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err != nil {
-		log.Printf("mark done on date error: %v", err)
-		http.Error(w, "failed to record habit completion", http.StatusInternalServerError)
-		return
-	}
-
-	http.Redirect(w, r, "/days/"+date.Format(time.DateOnly), http.StatusSeeOther)
+	redirectAfterDoneChange(w, r, err, "record habit completion on date", "/days/"+date.Format(time.DateOnly))
 }
