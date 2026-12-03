@@ -163,6 +163,10 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if errors.Is(err, service.ErrHabitsChanged) {
+			http.Redirect(w, r, "/settings?error=habits-changed", http.StatusSeeOther)
+			return
+		}
 		log.Printf("update settings error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return

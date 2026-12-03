@@ -26,6 +26,9 @@ var (
 	// ErrHabitNotFound is the repository's error, so a habit that is missing
 	// or already deleted is reported the same way whichever layer notices it.
 	ErrHabitNotFound = repository.ErrHabitNotFound
+	// ErrHabitsChanged is the repository's error for a change computed from
+	// habits that another tab has added or deleted since.
+	ErrHabitsChanged = repository.ErrHabitsChanged
 )
 
 const maxHabitNameLength = 30

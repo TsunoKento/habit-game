@@ -16,6 +16,11 @@ var ErrHabitNotFound = errors.New("habit not found")
 // ErrHabitNameDuplicate is returned when an active habit already has the name.
 var ErrHabitNameDuplicate = errors.New("habit name is already used")
 
+// ErrHabitsChanged is returned when the active habits are no longer the ones
+// the change was computed from, e.g. another tab added or deleted a habit in
+// the meantime. Nothing is changed.
+var ErrHabitsChanged = errors.New("active habits changed")
+
 type HabitRepository interface {
 	FindAll(ctx context.Context) ([]model.Habit, error)
 	UpdateExpPerDone(ctx context.Context, updates map[int64]int) error
@@ -56,7 +61,7 @@ func (r *SQLiteHabitRepository) UpdateSettings(ctx context.Context, habits []mod
 			if err != nil {
 				return fmt.Errorf("update habit %d: %w", h.ID, err)
 			}
-			if err := requireHabitAffected(result, h.ID); err != nil {
+			if err := requireHabitAffected(result, h.ID, ErrHabitsChanged); err != nil {
 				return err
 			}
 		}
@@ -100,7 +105,7 @@ func (r *SQLiteHabitRepository) SoftDelete(ctx context.Context, id int64, redist
 		if err != nil {
 			return fmt.Errorf("soft delete habit %d: %w", id, err)
 		}
-		if err := requireHabitAffected(result, id); err != nil {
+		if err := requireHabitAffected(result, id, ErrHabitNotFound); err != nil {
 			return err
 		}
 		if err := updateExpPerDone(ctx, tx, redistributed); err != nil {
@@ -168,22 +173,23 @@ func updateExpPerDone(ctx context.Context, tx *sql.Tx, updates map[int64]int) er
 		if err != nil {
 			return fmt.Errorf("update habit %d: %w", id, err)
 		}
-		if err := requireHabitAffected(result, id); err != nil {
+		if err := requireHabitAffected(result, id, ErrHabitNotFound); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// requireHabitAffected returns an error when a statement targeting the habit
-// id changed no rows, i.e. the habit does not exist or is already deleted.
-func requireHabitAffected(result sql.Result, id int64) error {
+// requireHabitAffected returns an error wrapping errMissing when a statement
+// targeting the habit id changed no rows, i.e. the habit does not exist or
+// is already deleted.
+func requireHabitAffected(result sql.Result, id int64, errMissing error) error {
 	affected, err := result.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("rows affected: %w", err)
 	}
 	if affected == 0 {
-		return fmt.Errorf("habit %d: %w", id, ErrHabitNotFound)
+		return fmt.Errorf("habit %d: %w", id, errMissing)
 	}
 	return nil
 }
@@ -199,7 +205,7 @@ func requireActiveCount(ctx context.Context, tx *sql.Tx, want int) error {
 		return fmt.Errorf("count active habits: %w", err)
 	}
 	if count != want {
-		return fmt.Errorf("active habits changed: got %d, want %d", count, want)
+		return fmt.Errorf("got %d active habits, want %d: %w", count, want, ErrHabitsChanged)
 	}
 	return nil
 }

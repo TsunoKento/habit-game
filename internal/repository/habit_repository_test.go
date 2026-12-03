@@ -351,8 +351,8 @@ func TestSQLiteHabitRepository_UpdateSettings_RollsBackWhenHabitIsNotActive(t *t
 		{ID: 1, Name: "朝活", ExpPerDone: 50},
 		{ID: 3, Name: "筋トレ", ExpPerDone: 50},
 	})
-	if err == nil {
-		t.Fatal("UpdateSettings returned nil error, want error")
+	if !errors.Is(err, repository.ErrHabitsChanged) {
+		t.Fatalf("UpdateSettings error = %v, want ErrHabitsChanged", err)
 	}
 
 	habits, err := repo.FindAll(ctx)
@@ -397,8 +397,8 @@ func TestSQLiteHabitRepository_RollsBackWhenActiveHabitsChanged(t *testing.T) {
 			repo := repository.NewSQLiteHabitRepository(conn)
 			ctx := context.Background()
 
-			if err := tt.run(ctx, repo); err == nil {
-				t.Fatal("returned nil error, want error")
+			if err := tt.run(ctx, repo); !errors.Is(err, repository.ErrHabitsChanged) {
+				t.Fatalf("error = %v, want ErrHabitsChanged", err)
 			}
 
 			habits, err := repo.FindAll(ctx)

@@ -618,6 +618,24 @@ func TestGetSettings_Returns500WhenServiceFails(t *testing.T) {
 	}
 }
 
+func TestPostSettings_RedirectsWithErrorWhenHabitsChangeDuringSave(t *testing.T) {
+	svc := &mockHabitService{
+		habits: threeSettingsHabits(),
+		settingsFn: func(context.Context, []model.Habit) error {
+			return fmt.Errorf("update settings: %w", service.ErrHabitsChanged)
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/settings", "exp_1=50&exp_2=30&exp_3=20")
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/settings?error=habits-changed" {
+		t.Fatalf("Location = %q, want /settings?error=habits-changed", location)
+	}
+}
+
 func TestPostSettings_Returns500WhenServiceFails(t *testing.T) {
 	svc := &mockHabitService{
 		habits: threeSettingsHabits(),
