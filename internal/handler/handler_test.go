@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"habit-game/internal/handler"
 	"habit-game/internal/model"
@@ -16,10 +17,34 @@ import (
 )
 
 type habitDoneServiceStub struct {
-	markDoneFn     func(ctx context.Context, habitID int64) error
-	markUndoneFn   func(ctx context.Context, habitID int64) error
-	doneHabitIDsFn func(ctx context.Context) (map[int64]bool, error)
-	streakFn       func(ctx context.Context, habitID int64) (int, error)
+	markDoneFn       func(ctx context.Context, habitID int64) error
+	markDoneOnFn     func(ctx context.Context, habitID int64, date time.Time) error
+	markUndoneFn     func(ctx context.Context, habitID int64) error
+	doneHabitIDsFn   func(ctx context.Context) (map[int64]bool, error)
+	doneHabitIDsOnFn func(ctx context.Context, date time.Time) (map[int64]bool, error)
+	isTodayFn        func(date time.Time) bool
+	streakFn         func(ctx context.Context, habitID int64) (int, error)
+}
+
+func (s habitDoneServiceStub) IsToday(date time.Time) bool {
+	if s.isTodayFn != nil {
+		return s.isTodayFn(date)
+	}
+	return false
+}
+
+func (s habitDoneServiceStub) MarkDoneOn(ctx context.Context, habitID int64, date time.Time) error {
+	if s.markDoneOnFn != nil {
+		return s.markDoneOnFn(ctx, habitID, date)
+	}
+	return nil
+}
+
+func (s habitDoneServiceStub) DoneHabitIDsOn(ctx context.Context, date time.Time) (map[int64]bool, error) {
+	if s.doneHabitIDsOnFn != nil {
+		return s.doneHabitIDsOnFn(ctx, date)
+	}
+	return map[int64]bool{}, nil
 }
 
 func (s habitDoneServiceStub) MarkDone(ctx context.Context, habitID int64) error {
@@ -637,6 +662,40 @@ func TestGetHistory_RendersActualTemplate(t *testing.T) {
 	}
 }
 
+func TestGetHistory_DateLinksToDayPage(t *testing.T) {
+	historyTmpl := template.Must(template.ParseFS(templates.FS, "history.html"))
+	historySvc := historyServiceStub{
+		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+			return &model.HistoryData{
+				Habits: []model.Habit{{ID: 1, Name: "早起き"}},
+				Rows: []model.HistoryRow{
+					{Date: "2026-04-12", DoneByHabit: map[int64]bool{}},
+					{Date: "2026-04-11", DoneByHabit: map[int64]bool{1: true}},
+				},
+				CurrentRange: "month",
+			}, nil
+		},
+	}
+	h := handler.New(handler.Deps{
+		HistoryTmpl:    historyTmpl,
+		HistoryService: historySvc,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/history", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{`href="/days/2026-04-12">2026-04-12</a>`, `href="/days/2026-04-11">2026-04-11</a>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
+	}
+}
+
 func TestGetHistory_WeekRange(t *testing.T) {
 	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
 	historyTmpl := template.Must(template.New("history").Parse(
@@ -819,5 +878,223 @@ func TestGetDashboard_ShowsExpAndLevel(t *testing.T) {
 	}
 	if got := strings.Count(body, " EXP"); got != 1 {
 		t.Errorf("body should contain exactly 1 EXP display (header only), got %d", got)
+	}
+}
+
+// newDayHandler は過去日画面のテスト用に、習慣2件と実テンプレートで handler を組み立てる。
+func newDayHandler(doneSvc habitDoneServiceStub) http.Handler {
+	return handler.New(handler.Deps{
+		DayTmpl:      template.Must(template.ParseFS(templates.FS, "day.html")),
+		NotFoundTmpl: template.Must(template.ParseFS(templates.FS, "notfound.html")),
+		Service: &mockHabitService{
+			habits: []model.Habit{
+				{ID: 1, Name: "早起き"},
+				{ID: 2, Name: "英語学習"},
+			},
+		},
+		DoneService: doneSvc,
+	})
+}
+
+func TestGetDay_RendersPastDayPage(t *testing.T) {
+	h := newDayHandler(habitDoneServiceStub{})
+
+	req := httptest.NewRequest(http.MethodGet, "/days/2026-03-20", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"過去の記録", "2026年03月20日(金)", `href="/history"`, "早起き", "英語学習"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
+	}
+	for _, unwanted := range []string{"Lv.", "EXP", "日連続"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("body should not contain %q", unwanted)
+		}
+	}
+}
+
+func TestGetDay_ShowsDoneButtonOnlyForUndoneHabits(t *testing.T) {
+	var gotDate string
+	h := newDayHandler(habitDoneServiceStub{
+		doneHabitIDsOnFn: func(ctx context.Context, date time.Time) (map[int64]bool, error) {
+			gotDate = date.Format(time.DateOnly)
+			return map[int64]bool{2: true}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/days/2026-03-20", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	if gotDate != "2026-03-20" {
+		t.Fatalf("DoneHabitIDsOn date = %q, want 2026-03-20", gotDate)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `action="/days/2026-03-20/habits/1/done"`) {
+		t.Errorf("body does not contain done form for undone habit 1: %s", body)
+	}
+	if strings.Contains(body, "/days/2026-03-20/habits/2/done") {
+		t.Errorf("body should not contain done form for done habit 2")
+	}
+	if strings.Count(body, "達成する") != 1 {
+		t.Errorf("body should contain exactly one 達成する button, got %d", strings.Count(body, "達成する"))
+	}
+	if !strings.Contains(body, `class="habit-name done">英語学習`) {
+		t.Errorf("done habit should be grayed out: %s", body)
+	}
+	if strings.Contains(body, "取り消す") {
+		t.Errorf("past day page should not offer 取り消す")
+	}
+}
+
+// assertNotFoundPage は 404 ステータスで 404 ページが描画されたことを確認する。
+func assertNotFoundPage(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html", ct)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"404", "ページが見つかりません", `href="/"`, `href="/history"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("404 page does not contain %q: %s", want, body)
+		}
+	}
+}
+
+func TestGetDay_ShowsNotFoundPageForFutureDate(t *testing.T) {
+	h := newDayHandler(habitDoneServiceStub{
+		doneHabitIDsOnFn: func(ctx context.Context, date time.Time) (map[int64]bool, error) {
+			return nil, service.ErrFutureDate
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/days/2026-03-27", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	assertNotFoundPage(t, w)
+}
+
+func TestGetDay_ShowsNotFoundPageForInvalidDate(t *testing.T) {
+	for _, date := range []string{"2026-13-01", "2026-02-30", "not-a-date"} {
+		t.Run(date, func(t *testing.T) {
+			h := newDayHandler(habitDoneServiceStub{
+				doneHabitIDsOnFn: func(ctx context.Context, _ time.Time) (map[int64]bool, error) {
+					t.Error("DoneHabitIDsOn should not be called for an invalid date")
+					return map[int64]bool{}, nil
+				},
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/days/"+date, nil)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+
+			assertNotFoundPage(t, w)
+		})
+	}
+}
+
+func TestGetDay_RedirectsTodayToDashboard(t *testing.T) {
+	var gotDate string
+	h := newDayHandler(habitDoneServiceStub{
+		isTodayFn: func(date time.Time) bool {
+			gotDate = date.Format(time.DateOnly)
+			return true
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/days/2026-03-26", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if gotDate != "2026-03-26" {
+		t.Fatalf("IsToday date = %q, want 2026-03-26", gotDate)
+	}
+	if location := w.Header().Get("Location"); location != "/" {
+		t.Fatalf("Location = %q, want /", location)
+	}
+}
+
+func TestPostDayHabitDone_RecordsAndRedirectsToDay(t *testing.T) {
+	var gotHabitID int64
+	var gotDate string
+	h := newDayHandler(habitDoneServiceStub{
+		markDoneOnFn: func(ctx context.Context, habitID int64, date time.Time) error {
+			gotHabitID = habitID
+			gotDate = date.Format(time.DateOnly)
+			return nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/days/2026-03-20/habits/2/done", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if gotHabitID != 2 {
+		t.Fatalf("MarkDoneOn habitID = %d, want 2", gotHabitID)
+	}
+	if gotDate != "2026-03-20" {
+		t.Fatalf("MarkDoneOn date = %q, want 2026-03-20", gotDate)
+	}
+	if location := w.Header().Get("Location"); location != "/days/2026-03-20" {
+		t.Fatalf("Location = %q, want /days/2026-03-20", location)
+	}
+}
+
+func TestPostDayHabitDone_ReturnsBadRequestForFutureDate(t *testing.T) {
+	h := newDayHandler(habitDoneServiceStub{
+		markDoneOnFn: func(ctx context.Context, habitID int64, date time.Time) error {
+			return service.ErrFutureDate
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/days/2026-03-27/habits/1/done", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", w.Code)
+	}
+}
+
+func TestPostDayHabitDone_ReturnsBadRequestForInvalidPath(t *testing.T) {
+	for name, path := range map[string]string{
+		"invalid date": "/days/2026-13-01/habits/1/done",
+		"invalid id":   "/days/2026-03-20/habits/not-a-number/done",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newDayHandler(habitDoneServiceStub{
+				markDoneOnFn: func(ctx context.Context, habitID int64, date time.Time) error {
+					t.Error("MarkDoneOn should not be called for an invalid path")
+					return nil
+				},
+			})
+
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected status 400, got %d", w.Code)
+			}
+		})
 	}
 }

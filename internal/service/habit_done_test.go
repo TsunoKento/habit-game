@@ -70,6 +70,56 @@ func TestHabitDoneService_MarkDoneCreatesRecord(t *testing.T) {
 	}
 }
 
+func TestHabitDoneService_MarkDoneOnCreatesRecordForPastDate(t *testing.T) {
+	tokyoNow := time.Date(2026, 3, 26, 8, 30, 0, 0, service.JST)
+
+	var gotHabitID int64
+	var gotDate string
+	repo := &dailyRecordRepositoryMock{
+		createFn: func(ctx context.Context, habitID int64, date string) error {
+			gotHabitID = habitID
+			gotDate = date
+			return nil
+		},
+	}
+
+	svc := service.NewHabitDone(repo, func() time.Time { return tokyoNow })
+
+	past := time.Date(2026, 3, 20, 0, 0, 0, 0, service.JST)
+	if err := svc.MarkDoneOn(context.Background(), 2, past); err != nil {
+		t.Fatalf("MarkDoneOn: %v", err)
+	}
+	if gotHabitID != 2 {
+		t.Fatalf("Create habitID = %d, want 2", gotHabitID)
+	}
+	if gotDate != "2026-03-20" {
+		t.Fatalf("Create date = %q, want 2026-03-20", gotDate)
+	}
+}
+
+func TestHabitDoneService_MarkDoneOnRejectsFutureDate(t *testing.T) {
+	tokyoNow := time.Date(2026, 3, 26, 23, 59, 0, 0, service.JST)
+
+	created := false
+	repo := &dailyRecordRepositoryMock{
+		createFn: func(ctx context.Context, habitID int64, date string) error {
+			created = true
+			return nil
+		},
+	}
+
+	svc := service.NewHabitDone(repo, func() time.Time { return tokyoNow })
+
+	tomorrow := time.Date(2026, 3, 27, 0, 0, 0, 0, service.JST)
+	err := svc.MarkDoneOn(context.Background(), 1, tomorrow)
+	if !errors.Is(err, service.ErrFutureDate) {
+		t.Fatalf("MarkDoneOn error = %v, want %v", err, service.ErrFutureDate)
+	}
+	if created {
+		t.Fatal("Create was called for a future date")
+	}
+}
+
 func TestHabitDoneService_MarkDoneIsIdempotent(t *testing.T) {
 	callCount := 0
 	repo := &dailyRecordRepositoryMock{
@@ -120,6 +170,65 @@ func TestHabitDoneService_DoneHabitIDsReturnsDoneSet(t *testing.T) {
 	}
 	if !ids[3] {
 		t.Error("expected habit 3 to be done")
+	}
+}
+
+func TestHabitDoneService_DoneHabitIDsOnReturnsDoneSetForDate(t *testing.T) {
+	tokyoNow := time.Date(2026, 3, 26, 8, 30, 0, 0, service.JST)
+
+	var gotDate string
+	repo := &dailyRecordRepositoryMock{
+		findDoneHabitIDsByDateFn: func(ctx context.Context, date string) (map[int64]bool, error) {
+			gotDate = date
+			return map[int64]bool{2: true}, nil
+		},
+	}
+
+	svc := service.NewHabitDone(repo, func() time.Time { return tokyoNow })
+
+	past := time.Date(2026, 3, 20, 0, 0, 0, 0, service.JST)
+	ids, err := svc.DoneHabitIDsOn(context.Background(), past)
+	if err != nil {
+		t.Fatalf("DoneHabitIDsOn: %v", err)
+	}
+	if gotDate != "2026-03-20" {
+		t.Fatalf("FindDoneHabitIDsByDate date = %q, want 2026-03-20", gotDate)
+	}
+	if !ids[2] || len(ids) != 1 {
+		t.Fatalf("ids = %v, want map[2:true]", ids)
+	}
+}
+
+func TestHabitDoneService_DoneHabitIDsOnRejectsFutureDate(t *testing.T) {
+	tokyoNow := time.Date(2026, 3, 26, 23, 59, 0, 0, service.JST)
+
+	svc := service.NewHabitDone(&dailyRecordRepositoryMock{}, func() time.Time { return tokyoNow })
+
+	tomorrow := time.Date(2026, 3, 27, 0, 0, 0, 0, service.JST)
+	_, err := svc.DoneHabitIDsOn(context.Background(), tomorrow)
+	if !errors.Is(err, service.ErrFutureDate) {
+		t.Fatalf("DoneHabitIDsOn error = %v, want %v", err, service.ErrFutureDate)
+	}
+}
+
+func TestHabitDoneService_IsToday(t *testing.T) {
+	tokyoNow := time.Date(2026, 3, 26, 23, 59, 0, 0, service.JST)
+	svc := service.NewHabitDone(&dailyRecordRepositoryMock{}, func() time.Time { return tokyoNow })
+
+	tests := map[string]struct {
+		date time.Time
+		want bool
+	}{
+		"today":     {time.Date(2026, 3, 26, 0, 0, 0, 0, service.JST), true},
+		"yesterday": {time.Date(2026, 3, 25, 0, 0, 0, 0, service.JST), false},
+		"tomorrow":  {time.Date(2026, 3, 27, 0, 0, 0, 0, service.JST), false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := svc.IsToday(tt.date); got != tt.want {
+				t.Fatalf("IsToday(%s) = %v, want %v", tt.date.Format(time.DateOnly), got, tt.want)
+			}
+		})
 	}
 }
 
