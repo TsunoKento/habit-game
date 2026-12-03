@@ -1,5 +1,7 @@
 package model
 
+import "math/big"
+
 type SettingsData struct {
 	Habits []Habit
 
@@ -36,11 +38,13 @@ func (d SettingsData) SavedName(h Habit) string {
 	return h.Name
 }
 
-// TotalExp returns the sum of exp_per_done over Habits.
-func (d SettingsData) TotalExp() int {
-	var total int
+// TotalExp returns the sum of exp_per_done over Habits, as shown on the page.
+// After a failed save the values are as typed and their int sum can wrap
+// around (even to 100), so it is summed exactly.
+func (d SettingsData) TotalExp() string {
+	total := new(big.Int)
 	for _, h := range d.Habits {
-		total += h.ExpPerDone
+		total.Add(total, big.NewInt(int64(h.ExpPerDone)))
 	}
-	return total
+	return total.String()
 }
