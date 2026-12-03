@@ -414,8 +414,8 @@ func TestPostSettings_KeepsSubmittedValuesOnValidationError(t *testing.T) {
 	if !strings.Contains(body, "同じ名前の習慣がすでにあります") {
 		t.Errorf("body does not contain the duplicate-name error message")
 	}
-	if strings.Contains(body, "早起き") {
-		t.Errorf("body shows the saved name instead of the submitted one")
+	if !strings.Contains(body, `name="name_1" value="英語学習"`) {
+		t.Errorf("name input of habit 1 does not keep the submitted name")
 	}
 	if !strings.Contains(body, `value="40"`) {
 		t.Errorf("body does not keep the submitted exp value")
@@ -681,6 +681,25 @@ func TestPostSettings_ShowsErrorsUnderTheirInputs(t *testing.T) {
 		`name="name_3"`, "同じ名前の習慣がすでにあります", `name="exp_3"`,
 		"合計: ", "基本経験値の合計は100にしてください", ">保存</button>",
 	)
+}
+
+func TestPostSettings_DeleteConfirmationUsesSavedNameAfterValidationError(t *testing.T) {
+	svc := &mockHabitService{
+		habits: threeSettingsHabits(),
+		settingsFn: func(context.Context, []model.Habit) error {
+			return &service.SettingsError{Names: map[int64]error{1: service.ErrHabitNameDuplicate}}
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/settings", "name_1=運動&exp_1=33&name_2=英語学習&exp_2=33&name_3=運動&exp_3=34")
+
+	body := w.Body.String()
+	// The name input keeps the draft, but the delete button of habit 1
+	// still deletes 早起き, so its confirmation must say so.
+	assertInOrder(t, body, `name="name_1" value="運動"`, `form="delete-1"`, "「早起き」を削除しますか？")
+	if strings.Count(body, "「運動」を削除しますか？") != 1 {
+		t.Errorf("count of 「運動」を削除しますか？ = %d, want 1 (habit 3 only)", strings.Count(body, "「運動」を削除しますか？"))
+	}
 }
 
 func TestSettings_ErrorMessagesAreLinkedToTheirInputs(t *testing.T) {

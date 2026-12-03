@@ -226,7 +226,7 @@
         {{with index $.NameErrors .ID}}<p class="field-error name-error" id="name-error-{{$habit.ID}}">{{.}}</p>{{end}}
         <input class="habit-exp-input" type="number" name="exp_{{.ID}}" value="{{if $.ExpInputs}}{{index $.ExpInputs .ID}}{{else}}{{.ExpPerDone}}{{end}}" min="1" aria-label="{{.Name}}の基本経験値"{{if index $.ExpErrors .ID}} aria-invalid="true" aria-describedby="exp-error-{{.ID}}"{{end}}>
         {{with index $.ExpErrors .ID}}<p class="field-error exp-error" id="exp-error-{{$habit.ID}}">{{.}}</p>{{end}}
-        <button class="text-btn" type="submit" form="delete-{{.ID}}" onclick="return confirm('「{{.Name}}」を削除しますか？')">削除</button>
+        <button class="text-btn" type="submit" form="delete-{{.ID}}" onclick="return confirm('「{{$.SavedName .}}」を削除しますか？')">削除</button>
       </div>
       {{end}}
       <div class="total-row">

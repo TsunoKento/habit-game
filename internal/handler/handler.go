@@ -139,9 +139,11 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 	submitted := make([]model.Habit, len(habits))
 	expInputs := make(map[int64]string, len(habits))
+	savedNames := make(map[int64]string, len(habits))
 	for i, hab := range habits {
 		id := strconv.FormatInt(hab.ID, 10)
 		expInputs[hab.ID] = r.FormValue("exp_" + id)
+		savedNames[hab.ID] = hab.Name
 		// An empty or non-numeric value becomes 0, which the service rejects
 		// as an invalid exp_per_done for that habit.
 		exp, _ := strconv.Atoi(expInputs[hab.ID])
@@ -154,6 +156,7 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			render(w, h.settingsTmpl, model.SettingsData{
 				Habits:     submitted,
 				ExpInputs:  expInputs,
+				SavedNames: savedNames,
 				NameErrors: errorMessages(invalid.Names),
 				ExpErrors:  errorMessages(invalid.Exps),
 				TotalError: settingsErrorMessage(invalid.Total),
