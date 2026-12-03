@@ -3,9 +3,11 @@ package handler_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,49 +64,444 @@ func (s expServiceStub) Calculate(ctx context.Context) (*service.ExpResult, erro
 }
 
 type mockHabitService struct {
-	habits      []model.Habit
-	err         error
-	updateExpFn func(ctx context.Context, updates map[int64]int) error
+	habits       []model.Habit
+	err          error
+	addFn        func(ctx context.Context, name string) error
+	deleteFn     func(ctx context.Context, id int64) error
+	settingsFn   func(ctx context.Context, habits []model.Habit) error
+	distributeFn func(ctx context.Context) error
+}
+
+func (m *mockHabitService) Distribute(ctx context.Context) error {
+	if m.distributeFn != nil {
+		return m.distributeFn(ctx)
+	}
+	return nil
 }
 
 func (m *mockHabitService) FindAll(_ context.Context) ([]model.Habit, error) {
 	return m.habits, m.err
 }
 
-func (m *mockHabitService) UpdateExpPerDone(ctx context.Context, updates map[int64]int) error {
-	if m.updateExpFn != nil {
-		return m.updateExpFn(ctx, updates)
+func (m *mockHabitService) Add(ctx context.Context, name string) error {
+	if m.addFn != nil {
+		return m.addFn(ctx, name)
 	}
 	return nil
 }
 
-func TestGetSettings_ShowsHabitExpPerDone(t *testing.T) {
-	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
-	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
-	svc := &mockHabitService{
-		habits: []model.Habit{
-			{ID: 1, Name: "早起き", ExpPerDone: 33},
-			{ID: 2, Name: "英語学習", ExpPerDone: 33},
-			{ID: 3, Name: "運動", ExpPerDone: 34},
-		},
+func (m *mockHabitService) Delete(ctx context.Context, id int64) error {
+	if m.deleteFn != nil {
+		return m.deleteFn(ctx, id)
 	}
-	h := handler.New(handler.Deps{
-		Tmpl:         indexTmpl,
-		SettingsTmpl: settingsTmpl,
+	return nil
+}
+
+func (m *mockHabitService) UpdateSettings(ctx context.Context, habits []model.Habit) error {
+	if m.settingsFn != nil {
+		return m.settingsFn(ctx, habits)
+	}
+	return nil
+}
+
+// newTestHandler returns a handler that renders the real settings
+// template with the given habit service.
+func newTestHandler(svc *mockHabitService) http.Handler {
+	return handler.New(handler.Deps{
+		Tmpl:         template.Must(template.ParseFS(templates.FS, "index.html")),
+		SettingsTmpl: template.Must(template.ParseFS(templates.FS, "settings.html")),
 		Service:      svc,
 		DoneService:  habitDoneServiceStub{},
 		ExpService:   expServiceStub{},
 	})
+}
 
-	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+// postForm sends a form POST to h and returns the recorded response.
+func postForm(h http.Handler, path, form string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-
 	h.ServeHTTP(w, req)
+	return w
+}
 
-	if w.Result().StatusCode != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", w.Result().StatusCode)
+func TestPostHabits_AddsHabitAndRedirectsToSettings(t *testing.T) {
+	var addedName string
+	svc := &mockHabitService{
+		addFn: func(_ context.Context, name string) error {
+			addedName = name
+			return nil
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/habits", "name=読書")
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/settings?notice=added" {
+		t.Fatalf("Location = %q, want /settings?notice=added", location)
+	}
+	if addedName != "読書" {
+		t.Fatalf("Add called with %q, want %q", addedName, "読書")
+	}
+}
+
+func TestPostHabits_ShowsValidationErrorOnSettings(t *testing.T) {
+	tests := []struct {
+		err     error
+		wantMsg string
+	}{
+		{service.ErrHabitNameEmpty, "習慣名を入力してください"},
+		{service.ErrHabitNameTooLong, "習慣名は30文字以内にしてください"},
+		{service.ErrHabitNameDuplicate, "同じ名前の習慣がすでにあります"},
+		{service.ErrHabitLimitReached, "習慣は100件までしか登録できません"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.wantMsg, func(t *testing.T) {
+			svc := &mockHabitService{
+				habits: []model.Habit{{ID: 1, Name: "早起き", ExpPerDone: 100}},
+				addFn: func(context.Context, string) error {
+					return fmt.Errorf("add habit: %w", tt.err)
+				},
+			}
+
+			w := postForm(newTestHandler(svc), "/habits", "name=早起き")
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected status 200, got %d", w.Code)
+			}
+			body := w.Body.String()
+			if !strings.Contains(body, `name="exp_1"`) {
+				t.Errorf("body does not contain the current habits")
+			}
+			assertInOrder(t, body, `aria-label="追加する習慣名"`, tt.wantMsg, ">追加</button>")
+		})
+	}
+}
+
+func TestPostHabits_KeepsSubmittedNameOnValidationError(t *testing.T) {
+	svc := &mockHabitService{
+		habits: []model.Habit{{ID: 1, Name: "早起き", ExpPerDone: 100}},
+		addFn: func(context.Context, string) error {
+			return service.ErrHabitNameTooLong
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/habits", "name=とても長い習慣名")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), `name="name" value="とても長い習慣名"`) {
+		t.Errorf("body does not keep the submitted name in the add form")
+	}
+}
+
+func TestPostHabits_Returns500WhenServiceFails(t *testing.T) {
+	svc := &mockHabitService{
+		addFn: func(context.Context, string) error { return errors.New("db down") },
+	}
+
+	w := postForm(newTestHandler(svc), "/habits", "name=読書")
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", w.Code)
+	}
+}
+
+func TestPostHabitDelete_DeletesHabitAndRedirectsToSettings(t *testing.T) {
+	var deletedID int64
+	svc := &mockHabitService{
+		deleteFn: func(_ context.Context, id int64) error {
+			deletedID = id
+			return nil
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/habits/2/delete", "")
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/settings?notice=deleted" {
+		t.Fatalf("Location = %q, want /settings?notice=deleted", location)
+	}
+	if deletedID != 2 {
+		t.Fatalf("Delete called with id %d, want 2", deletedID)
+	}
+}
+
+func TestPostHabitDelete_RedirectsWithErrorWhenHabitIsAlreadyDeleted(t *testing.T) {
+	svc := &mockHabitService{
+		deleteFn: func(context.Context, int64) error {
+			return fmt.Errorf("soft delete habit: %w", service.ErrHabitNotFound)
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/habits/2/delete", "")
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/settings?error=habit-deleted" {
+		t.Fatalf("Location = %q, want /settings?error=habit-deleted", location)
+	}
+}
+
+func TestPostHabitDelete_ErrorStatus(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		err        error
+		wantStatus int
+	}{
+		{"数値でない id は400", "/habits/abc/delete", nil, http.StatusBadRequest},
+		{"その他のエラーは500", "/habits/1/delete", errors.New("db down"), http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &mockHabitService{
+				deleteFn: func(context.Context, int64) error { return tt.err },
+			}
+
+			w := postForm(newTestHandler(svc), tt.path, "")
+
+			if w.Code != tt.wantStatus {
+				t.Fatalf("expected status %d, got %d", tt.wantStatus, w.Code)
+			}
+		})
+	}
+}
+
+func TestPostSettings_UpdatesNamesAndExp(t *testing.T) {
+	var got []model.Habit
+	svc := &mockHabitService{
+		habits: threeSettingsHabits(),
+		settingsFn: func(_ context.Context, habits []model.Habit) error {
+			got = habits
+			return nil
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/settings",
+		"name_1=朝活&exp_1=50&name_2=英語学習&exp_2=25&name_3=筋トレ&exp_3=25")
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/settings?notice=saved" {
+		t.Fatalf("Location = %q, want /settings?notice=saved", location)
+	}
+	want := []model.Habit{
+		{ID: 1, Name: "朝活", ExpPerDone: 50},
+		{ID: 2, Name: "英語学習", ExpPerDone: 25},
+		{ID: 3, Name: "筋トレ", ExpPerDone: 25},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("UpdateSettings called with %+v, want %+v", got, want)
+	}
+}
+
+func TestPostSettings_KeepsSubmittedValuesOnValidationError(t *testing.T) {
+	svc := &mockHabitService{
+		habits: threeSettingsHabits(),
+		settingsFn: func(context.Context, []model.Habit) error {
+			return &service.SettingsError{Names: map[int64]error{2: service.ErrHabitNameDuplicate}}
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/settings",
+		"name_1=英語学習&exp_1=40&name_2=英語学習&exp_2=30&name_3=運動&exp_3=30")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
 	}
 	body := w.Body.String()
+	if !strings.Contains(body, "同じ名前の習慣がすでにあります") {
+		t.Errorf("body does not contain the duplicate-name error message")
+	}
+	if strings.Contains(body, "早起き") {
+		t.Errorf("body shows the saved name instead of the submitted one")
+	}
+	if !strings.Contains(body, `value="40"`) {
+		t.Errorf("body does not keep the submitted exp value")
+	}
+}
+
+func TestPostSettingsDistribute_DistributesAndRedirectsToSettings(t *testing.T) {
+	called := false
+	svc := &mockHabitService{
+		distributeFn: func(context.Context) error {
+			called = true
+			return nil
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/settings/distribute", "")
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/settings?notice=distributed" {
+		t.Fatalf("Location = %q, want /settings?notice=distributed", location)
+	}
+	if !called {
+		t.Fatal("expected Distribute to be called")
+	}
+}
+
+func TestPostSettingsDistribute_Returns500WhenServiceFails(t *testing.T) {
+	svc := &mockHabitService{
+		distributeFn: func(context.Context) error { return errors.New("db down") },
+	}
+
+	w := postForm(newTestHandler(svc), "/settings/distribute", "")
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", w.Code)
+	}
+}
+
+// getSettingsBody renders GET /settings with the given habits and returns the body.
+// getBody sends a GET request for path to h, requires 200 and returns the body.
+func getBody(t *testing.T, h http.Handler, path string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s: expected status 200, got %d", path, w.Code)
+	}
+	return w.Body.String()
+}
+
+// getSettingsBody returns the settings page rendered for habits.
+func getSettingsBody(t *testing.T, habits []model.Habit) string {
+	t.Helper()
+	return getBody(t, newTestHandler(&mockHabitService{habits: habits}), "/settings")
+}
+
+func TestGetSettings_RowsHaveNameInputAndDeleteButton(t *testing.T) {
+	body := getSettingsBody(t, []model.Habit{
+		{ID: 1, Name: "早起き", ExpPerDone: 50},
+		{ID: 4, Name: "読書", ExpPerDone: 50},
+	})
+
+	for _, want := range []string{
+		`name="name_1" value="早起き"`,
+		`name="name_4" value="読書"`,
+		`action="/habits/1/delete"`,
+		`action="/habits/4/delete"`,
+		`form="delete-1"`,
+		`form="delete-4"`,
+		"を削除しますか",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
+	}
+}
+
+func TestGetSettings_HasDistributeButtonAndAddForm(t *testing.T) {
+	body := getSettingsBody(t, []model.Habit{{ID: 1, Name: "早起き", ExpPerDone: 100}})
+
+	for _, want := range []string{
+		`action="/settings/distribute"`,
+		`form="distribute"`,
+		"均等に分配",
+		`action="/habits"`,
+		`name="name"`,
+		"追加",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
+	}
+}
+
+func TestGetSettings_FormsLeaveValidationToTheServer(t *testing.T) {
+	body := getSettingsBody(t, threeSettingsHabits())
+
+	// Browser validation would show its own tooltip instead of the error
+	// under the input, so both forms turn it off.
+	for _, want := range []string{
+		`<form method="post" action="/settings" novalidate>`,
+		`<form class="add-form" method="post" action="/habits" novalidate>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
+	}
+}
+
+func TestGetSettings_SaveAndAddButtonsUseAccentColor(t *testing.T) {
+	body := getSettingsBody(t, threeSettingsHabits())
+
+	for _, want := range []string{
+		`<button class="primary-btn" type="submit">保存</button>`,
+		`<button class="primary-btn" type="submit">追加</button>`,
+		`<button class="plain-btn" type="submit" form="distribute">均等に分配</button>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
+	}
+}
+
+func TestGetSettings_ShowsEmptyStateWhenThereAreNoHabits(t *testing.T) {
+	body := getSettingsBody(t, []model.Habit{})
+
+	if !strings.Contains(body, "習慣がありません") {
+		t.Error("body does not contain the empty-state message")
+	}
+	for _, unwanted := range []string{"合計: ", ">保存</button>", ">均等に分配</button>"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("body contains %q, want it hidden when there are no habits", unwanted)
+		}
+	}
+	if !strings.Contains(body, `aria-label="追加する習慣名"`) {
+		t.Error("body does not contain the add form")
+	}
+}
+
+func TestGetSettings_ShowsMessageAtTheTop(t *testing.T) {
+	tests := []struct {
+		query   string
+		wantMsg string
+	}{
+		{"?notice=added", "追加しました"},
+		{"?notice=deleted", "削除しました"},
+		{"?notice=saved", "保存しました"},
+		{"?notice=distributed", "均等に分配しました"},
+		{"?error=habit-deleted", "この習慣はすでに削除されています"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			h := newTestHandler(&mockHabitService{habits: threeSettingsHabits()})
+
+			body := getBody(t, h, "/settings"+tt.query)
+
+			assertInOrder(t, body, "<main>", tt.wantMsg, "習慣と基本経験値")
+		})
+	}
+}
+
+func TestGetSettings_IgnoresUnknownMessageKeys(t *testing.T) {
+	h := newTestHandler(&mockHabitService{habits: threeSettingsHabits()})
+
+	body := getBody(t, h, "/settings?notice=<script>&error=<script>")
+
+	for _, unwanted := range []string{`class="notice"`, `class="error"`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("body contains %q for an unknown key", unwanted)
+		}
+	}
+}
+
+func TestGetSettings_ShowsHabitExpPerDone(t *testing.T) {
+	body := getSettingsBody(t, threeSettingsHabits())
+
 	for _, want := range []string{"早起き", "英語学習", "運動", "33", "34"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body does not contain %q", want)
@@ -116,20 +513,10 @@ func TestGetSettings_ShowsHabitExpPerDone(t *testing.T) {
 }
 
 func TestGetSettings_Returns500WhenServiceFails(t *testing.T) {
-	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
-	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
-	svc := &mockHabitService{err: errors.New("db down")}
-	h := handler.New(handler.Deps{
-		Tmpl:         indexTmpl,
-		SettingsTmpl: settingsTmpl,
-		Service:      svc,
-		DoneService:  habitDoneServiceStub{},
-		ExpService:   expServiceStub{},
-	})
+	h := newTestHandler(&mockHabitService{err: errors.New("db down")})
 
 	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
 	w := httptest.NewRecorder()
-
 	h.ServeHTTP(w, req)
 
 	if w.Code != http.StatusInternalServerError {
@@ -138,153 +525,96 @@ func TestGetSettings_Returns500WhenServiceFails(t *testing.T) {
 }
 
 func TestPostSettings_Returns500WhenServiceFails(t *testing.T) {
-	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
-	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
 	svc := &mockHabitService{
-		habits: []model.Habit{
-			{ID: 1, Name: "早起き", ExpPerDone: 33},
-			{ID: 2, Name: "英語学習", ExpPerDone: 33},
-			{ID: 3, Name: "運動", ExpPerDone: 34},
-		},
-		updateExpFn: func(ctx context.Context, updates map[int64]int) error {
+		habits: threeSettingsHabits(),
+		settingsFn: func(context.Context, []model.Habit) error {
 			return errors.New("db down")
 		},
 	}
-	h := handler.New(handler.Deps{
-		Tmpl:         indexTmpl,
-		SettingsTmpl: settingsTmpl,
-		Service:      svc,
-		DoneService:  habitDoneServiceStub{},
-		ExpService:   expServiceStub{},
-	})
 
-	form := strings.NewReader("exp_1=50&exp_2=30&exp_3=20")
-	req := httptest.NewRequest(http.MethodPost, "/settings", form)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-
-	h.ServeHTTP(w, req)
+	w := postForm(newTestHandler(svc), "/settings", "exp_1=50&exp_2=30&exp_3=20")
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected status 500, got %d", w.Code)
 	}
 }
 
-func TestPostSettings_ValidationError(t *testing.T) {
-	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
-	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
-	svc := &mockHabitService{
-		habits: []model.Habit{
-			{ID: 1, Name: "早起き", ExpPerDone: 33},
-			{ID: 2, Name: "英語学習", ExpPerDone: 33},
-			{ID: 3, Name: "運動", ExpPerDone: 34},
-		},
-		updateExpFn: func(ctx context.Context, updates map[int64]int) error {
-			return service.ErrExpSumInvalid
-		},
-	}
-	h := handler.New(handler.Deps{
-		Tmpl:         indexTmpl,
-		SettingsTmpl: settingsTmpl,
-		Service:      svc,
-		DoneService:  habitDoneServiceStub{},
-		ExpService:   expServiceStub{},
-	})
-
-	form := strings.NewReader("exp_1=50&exp_2=30&exp_3=10")
-	req := httptest.NewRequest(http.MethodPost, "/settings", form)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-
-	h.ServeHTTP(w, req)
-
-	if w.Result().StatusCode != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", w.Result().StatusCode)
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, "基本経験値の合計は100にしてください") {
-		t.Errorf("body does not contain validation error message: %s", body)
+// threeSettingsHabits returns the three initial habits with evenly
+// distributed exp_per_done.
+func threeSettingsHabits() []model.Habit {
+	return []model.Habit{
+		{ID: 1, Name: "早起き", ExpPerDone: 33},
+		{ID: 2, Name: "英語学習", ExpPerDone: 33},
+		{ID: 3, Name: "運動", ExpPerDone: 34},
 	}
 }
 
-func TestPostSettings_ValueValidationError(t *testing.T) {
-	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
-	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
-	svc := &mockHabitService{
-		habits: []model.Habit{
-			{ID: 1, Name: "早起き", ExpPerDone: 33},
-			{ID: 2, Name: "英語学習", ExpPerDone: 33},
-			{ID: 3, Name: "運動", ExpPerDone: 34},
-		},
-		updateExpFn: func(ctx context.Context, updates map[int64]int) error {
-			return service.ErrExpValueInvalid
-		},
-	}
-	h := handler.New(handler.Deps{
-		Tmpl:         indexTmpl,
-		SettingsTmpl: settingsTmpl,
-		Service:      svc,
-		DoneService:  habitDoneServiceStub{},
-		ExpService:   expServiceStub{},
-	})
-
-	form := strings.NewReader("exp_1=0&exp_2=50&exp_3=50")
-	req := httptest.NewRequest(http.MethodPost, "/settings", form)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-
-	h.ServeHTTP(w, req)
-
-	if w.Result().StatusCode != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", w.Result().StatusCode)
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, "各基本経験値は1以上にしてください") {
-		t.Errorf("body does not contain validation error message: %s", body)
+// assertInOrder fails unless each of parts appears in body after the previous
+// one, e.g. an error message between the input it belongs to and the next one.
+func assertInOrder(t *testing.T, body string, parts ...string) {
+	t.Helper()
+	rest := body
+	for _, part := range parts {
+		i := strings.Index(rest, part)
+		if i < 0 {
+			t.Fatalf("%q not found after the previous parts of %q", part, parts)
+		}
+		rest = rest[i+len(part):]
 	}
 }
 
-func TestPostSettings_UpdatesExpPerDone(t *testing.T) {
-	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
-	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
-	var updatedExp map[int64]int
+func TestPostSettings_ShowsErrorsUnderTheirInputs(t *testing.T) {
 	svc := &mockHabitService{
-		habits: []model.Habit{
-			{ID: 1, Name: "早起き", ExpPerDone: 33},
-			{ID: 2, Name: "英語学習", ExpPerDone: 33},
-			{ID: 3, Name: "運動", ExpPerDone: 34},
+		habits: threeSettingsHabits(),
+		settingsFn: func(context.Context, []model.Habit) error {
+			return fmt.Errorf("update settings: %w", &service.SettingsError{
+				Names: map[int64]error{1: service.ErrHabitNameEmpty, 2: service.ErrHabitNameTooLong, 3: service.ErrHabitNameDuplicate},
+				Exps:  map[int64]error{2: service.ErrExpValueInvalid},
+				Total: service.ErrExpSumInvalid,
+			})
 		},
-		updateExpFn: func(ctx context.Context, updates map[int64]int) error {
-			updatedExp = updates
-			return nil
+	}
+
+	w := postForm(newTestHandler(svc), "/settings",
+		"name_1=&exp_1=33&name_2=とても長い名前&exp_2=0&name_3=とても長い名前&exp_3=34")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	assertInOrder(t, w.Body.String(),
+		`name="name_1"`, "習慣名を入力してください", `name="exp_1"`,
+		`name="name_2"`, "習慣名は30文字以内にしてください", `name="exp_2"`, "1以上の整数を入力してください", `form="delete-2"`,
+		`name="name_3"`, "同じ名前の習慣がすでにあります", `name="exp_3"`,
+		"合計: ", "基本経験値の合計は100にしてください", ">保存</button>",
+	)
+}
+
+func TestPostSettings_TreatsNonNumericExpAsInvalid(t *testing.T) {
+	var got []model.Habit
+	svc := &mockHabitService{
+		habits: threeSettingsHabits(),
+		settingsFn: func(_ context.Context, habits []model.Habit) error {
+			got = habits
+			return &service.SettingsError{Exps: map[int64]error{1: service.ErrExpValueInvalid, 2: service.ErrExpValueInvalid}}
 		},
 	}
-	h := handler.New(handler.Deps{
-		Tmpl:         indexTmpl,
-		SettingsTmpl: settingsTmpl,
-		Service:      svc,
-		DoneService:  habitDoneServiceStub{},
-		ExpService:   expServiceStub{},
-	})
 
-	form := strings.NewReader("exp_1=50&exp_2=30&exp_3=20")
-	req := httptest.NewRequest(http.MethodPost, "/settings", form)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
+	w := postForm(newTestHandler(svc), "/settings",
+		"name_1=早起き&exp_1=&name_2=英語学習&exp_2=abc&name_3=運動&exp_3=34")
 
-	h.ServeHTTP(w, req)
-
-	if w.Result().StatusCode != http.StatusSeeOther {
-		t.Fatalf("expected status 303, got %d", w.Result().StatusCode)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
 	}
-	if location := w.Result().Header.Get("Location"); location != "/settings" {
-		t.Fatalf("Location = %q, want /settings", location)
+	if len(got) != 3 || got[0].ExpPerDone != 0 || got[1].ExpPerDone != 0 || got[2].ExpPerDone != 34 {
+		t.Fatalf("UpdateSettings called with %+v, want exp 0 for the empty and non-numeric values", got)
 	}
-	if updatedExp == nil {
-		t.Fatal("expected UpdateExpPerDone to be called")
-	}
-	if updatedExp[1] != 50 || updatedExp[2] != 30 || updatedExp[3] != 20 {
-		t.Fatalf("unexpected updates: %v", updatedExp)
+	body := w.Body.String()
+	assertInOrder(t, body, `name="exp_1"`, "1以上の整数を入力してください", `name="exp_2"`, "1以上の整数を入力してください")
+	// The submitted text is kept as typed, not replaced with 0.
+	for _, want := range []string{`name="exp_1" value=""`, `name="exp_2" value="abc"`, `name="exp_3" value="34"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
 	}
 }
 
@@ -423,6 +753,54 @@ func TestGetDashboard_ShowsDoneStateFromService(t *testing.T) {
 	}
 	if !strings.Contains(body, "達成する") {
 		t.Errorf("body does not contain '達成する': %s", body)
+	}
+}
+
+func TestPostHabitDoneAndUndone_RedirectWithErrorWhenHabitIsDeleted(t *testing.T) {
+	notFound := func(context.Context, int64) error {
+		return fmt.Errorf("create daily record: %w", service.ErrHabitNotFound)
+	}
+	h := handler.New(handler.Deps{
+		DoneService: habitDoneServiceStub{markDoneFn: notFound, markUndoneFn: notFound},
+	})
+
+	for _, path := range []string{"/habits/2/done", "/habits/2/undone"} {
+		t.Run(path, func(t *testing.T) {
+			w := postForm(h, path, "")
+
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("expected status 303, got %d", w.Code)
+			}
+			if location := w.Header().Get("Location"); location != "/?error=habit-deleted" {
+				t.Fatalf("Location = %q, want /?error=habit-deleted", location)
+			}
+		})
+	}
+}
+
+func TestGetDashboard_ShowsErrorAboveHabitList(t *testing.T) {
+	tests := []struct {
+		query   string
+		wantMsg string
+	}{
+		{"?error=habit-deleted", "この習慣は削除されたため、達成・取り消しできません"},
+		{"?error=<script>", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			h := newTestHandler(&mockHabitService{habits: []model.Habit{{ID: 1, Name: "早起き"}}})
+
+			body := getBody(t, h, "/"+tt.query)
+
+			if tt.wantMsg == "" {
+				if strings.Contains(body, `class="error"`) {
+					t.Error("body shows an error message, want none")
+				}
+				return
+			}
+			assertInOrder(t, body, "<main>", tt.wantMsg, `class="habit-list"`)
+		})
 	}
 }
 
@@ -634,6 +1012,85 @@ func TestGetHistory_RendersActualTemplate(t *testing.T) {
 	// ダッシュボードへの戻りリンク
 	if !strings.Contains(body, "href=\"/\"") {
 		t.Errorf("body does not contain link to dashboard")
+	}
+}
+
+func TestGetHistory_ShowsEmptyStateWhenThereAreNoHabits(t *testing.T) {
+	historySvc := historyServiceStub{
+		buildHistoryFn: func(context.Context, string) (*model.HistoryData, error) {
+			return &model.HistoryData{
+				Habits:       []model.Habit{},
+				Rows:         []model.HistoryRow{{Date: "2026-04-11"}},
+				CurrentRange: "month",
+			}, nil
+		},
+	}
+	h := handler.New(handler.Deps{
+		HistoryTmpl:    template.Must(template.ParseFS(templates.FS, "history.html")),
+		HistoryService: historySvc,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/history", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "習慣がありません") {
+		t.Error("body does not contain the empty-state message")
+	}
+	if strings.Contains(body, "<table") {
+		t.Error("body shows the history table, want the empty-state message instead")
+	}
+}
+
+func TestGetDashboard_ShowsEmptyStateWhenThereAreNoHabits(t *testing.T) {
+	body := getBody(t, newTestHandler(&mockHabitService{habits: []model.Habit{}}), "/")
+
+	if !strings.Contains(body, "習慣がありません") {
+		t.Error("body does not contain the empty-state message")
+	}
+}
+
+func TestGetHistory_ShowsBlankCellBeforeHabitWasAdded(t *testing.T) {
+	historySvc := historyServiceStub{
+		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+			return &model.HistoryData{
+				Habits: []model.Habit{
+					{ID: 1, Name: "早起き"},
+					{ID: 2, Name: "読書"},
+				},
+				Rows: []model.HistoryRow{
+					{Date: "2026-04-11", BeforeAdded: map[int64]bool{2: true}},
+				},
+				CurrentRange: "month",
+			}, nil
+		},
+	}
+	h := handler.New(handler.Deps{
+		Tmpl:           template.Must(template.ParseFS(templates.FS, "index.html")),
+		HistoryTmpl:    template.Must(template.ParseFS(templates.FS, "history.html")),
+		DoneService:    habitDoneServiceStub{},
+		ExpService:     expServiceStub{},
+		HistoryService: historySvc,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/history", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	// 早起きは未達成（-）、読書は追加前なので空欄
+	if got := strings.Count(body, "<td>-</td>"); got != 1 {
+		t.Errorf("count of <td>-</td> = %d, want 1", got)
+	}
+	if got := strings.Count(body, "<td></td>"); got != 1 {
+		t.Errorf("count of <td></td> = %d, want 1", got)
 	}
 }
 

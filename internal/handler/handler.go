@@ -71,28 +71,35 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /history", h.handleHistory)
 	mux.HandleFunc("GET /settings", h.handleSettings)
 	mux.HandleFunc("POST /settings", h.handleUpdateSettings)
+	mux.HandleFunc("POST /settings/distribute", h.handleDistribute)
+	mux.HandleFunc("POST /habits", h.handleAddHabit)
+	mux.HandleFunc("POST /habits/{id}/delete", h.handleDeleteHabit)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)
 	mux.HandleFunc("POST /habits/{id}/undone", h.handleHabitUndone)
 	return mux
 }
 
+// settingsNotices maps the notice query parameter that a successful settings
+// action redirects with to the message shown at the top of the settings page.
+var settingsNotices = map[string]string{
+	"added":       "追加しました",
+	"deleted":     "削除しました",
+	"saved":       "保存しました",
+	"distributed": "均等に分配しました",
+}
+
+// settingsErrors maps the error query parameter of /settings to the message
+// shown at the top, for errors that belong to no input.
+var settingsErrors = map[string]string{
+	"habit-deleted": "この習慣はすでに削除されています",
+}
+
 func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
-	habits, err := h.service.FindAll(r.Context())
-	if err != nil {
-		log.Printf("find habits error: %v", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return
-	}
-
-	data := model.NewSettingsData(habits, nil, "")
-
-	var buf bytes.Buffer
-	if err := h.settingsTmpl.Execute(&buf, data); err != nil {
-		log.Printf("template render error: %v", err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
-	buf.WriteTo(w)
+	query := r.URL.Query()
+	h.renderCurrentSettings(w, r, model.SettingsData{
+		Notice: settingsNotices[query.Get("notice")],
+		Error:  settingsErrors[query.Get("error")],
+	})
 }
 
 func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
@@ -108,33 +115,27 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updates := make(map[int64]int, len(habits))
-	for _, hab := range habits {
-		key := "exp_" + strconv.FormatInt(hab.ID, 10)
-		val, err := strconv.Atoi(r.FormValue(key))
-		if err != nil {
-			http.Error(w, "invalid exp value", http.StatusBadRequest)
-			return
-		}
-		updates[hab.ID] = val
+	submitted := make([]model.Habit, len(habits))
+	expInputs := make(map[int64]string, len(habits))
+	for i, hab := range habits {
+		id := strconv.FormatInt(hab.ID, 10)
+		expInputs[hab.ID] = r.FormValue("exp_" + id)
+		// An empty or non-numeric value becomes 0, which the service rejects
+		// as an invalid exp_per_done for that habit.
+		exp, _ := strconv.Atoi(expInputs[hab.ID])
+		submitted[i] = model.Habit{ID: hab.ID, Name: r.FormValue("name_" + id), ExpPerDone: exp}
 	}
 
-	if err := h.service.UpdateExpPerDone(r.Context(), updates); err != nil {
-		var errMsg string
-		if errors.Is(err, service.ErrExpSumInvalid) {
-			errMsg = "基本経験値の合計は100にしてください"
-		} else if errors.Is(err, service.ErrExpValueInvalid) {
-			errMsg = "各基本経験値は1以上にしてください"
-		}
-		if errMsg != "" {
-			data := model.NewSettingsData(habits, updates, errMsg)
-			var buf bytes.Buffer
-			if err := h.settingsTmpl.Execute(&buf, data); err != nil {
-				log.Printf("template render error: %v", err)
-				http.Error(w, "render error", http.StatusInternalServerError)
-				return
-			}
-			buf.WriteTo(w)
+	if err := h.service.UpdateSettings(r.Context(), submitted); err != nil {
+		var invalid *service.SettingsError
+		if errors.As(err, &invalid) {
+			h.render(w, h.settingsTmpl, model.SettingsData{
+				Habits:     submitted,
+				ExpInputs:  expInputs,
+				NameErrors: errorMessages(invalid.Names),
+				ExpErrors:  errorMessages(invalid.Exps),
+				TotalError: settingsErrorMessage(invalid.Total),
+			})
 			return
 		}
 		log.Printf("update settings error: %v", err)
@@ -142,7 +143,122 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings?notice=saved", http.StatusSeeOther)
+}
+
+func (h *Handler) handleDistribute(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.Distribute(r.Context()); err != nil {
+		log.Printf("distribute exp error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/settings?notice=distributed", http.StatusSeeOther)
+}
+
+func (h *Handler) handleAddHabit(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form data", http.StatusBadRequest)
+		return
+	}
+
+	name := r.FormValue("name")
+	if err := h.service.Add(r.Context(), name); err != nil {
+		if errMsg := settingsErrorMessage(err); errMsg != "" {
+			h.renderCurrentSettings(w, r, model.SettingsData{AddError: errMsg, NewHabitName: name})
+			return
+		}
+		log.Printf("add habit error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/settings?notice=added", http.StatusSeeOther)
+}
+
+func (h *Handler) handleDeleteHabit(w http.ResponseWriter, r *http.Request) {
+	habitID, ok := parseHabitID(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.service.Delete(r.Context(), habitID); err != nil {
+		if errors.Is(err, service.ErrHabitNotFound) {
+			http.Redirect(w, r, "/settings?error=habit-deleted", http.StatusSeeOther)
+			return
+		}
+		log.Printf("delete habit error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/settings?notice=deleted", http.StatusSeeOther)
+}
+
+// settingsErrorMessage returns the message shown on the settings page for a
+// validation error from the habit service, or "" for nil or any other error.
+func settingsErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, service.ErrExpSumInvalid):
+		return "基本経験値の合計は100にしてください"
+	case errors.Is(err, service.ErrExpValueInvalid):
+		return "1以上の整数を入力してください"
+	case errors.Is(err, service.ErrHabitNameEmpty):
+		return "習慣名を入力してください"
+	case errors.Is(err, service.ErrHabitNameTooLong):
+		return "習慣名は30文字以内にしてください"
+	case errors.Is(err, service.ErrHabitNameDuplicate):
+		return "同じ名前の習慣がすでにあります"
+	case errors.Is(err, service.ErrHabitLimitReached):
+		return "習慣は100件までしか登録できません"
+	}
+	return ""
+}
+
+// errorMessages converts validation errors keyed by habit id into the
+// messages shown under each habit's input.
+func errorMessages(errs map[int64]error) map[int64]string {
+	msgs := make(map[int64]string, len(errs))
+	for id, err := range errs {
+		msgs[id] = settingsErrorMessage(err)
+	}
+	return msgs
+}
+
+// renderCurrentSettings renders the settings page with the current habits
+// filled into data.
+func (h *Handler) renderCurrentSettings(w http.ResponseWriter, r *http.Request, data model.SettingsData) {
+	habits, err := h.service.FindAll(r.Context())
+	if err != nil {
+		log.Printf("find habits error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	data.Habits = habits
+	h.render(w, h.settingsTmpl, data)
+}
+
+// render executes tmpl into a buffer first so that a template error results
+// in a clean 500 response instead of a partially written page.
+func (h *Handler) render(w http.ResponseWriter, tmpl *template.Template, data any) {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		log.Printf("template render error: %v", err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	buf.WriteTo(w)
+}
+
+// parseHabitID parses the {id} path value. On failure it writes a 400
+// response and returns false.
+func parseHabitID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid habit id", http.StatusBadRequest)
+		return 0, false
+	}
+	return habitID, true
 }
 
 func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -188,14 +304,30 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		TotalLevel: expResult.Level,
 		TotalExp:   expResult.TotalExp,
 		Habits:     cards,
+		Error:      dashboardErrors[r.URL.Query().Get("error")],
 	}
-	var buf bytes.Buffer
-	if err := h.tmpl.Execute(&buf, data); err != nil {
-		log.Printf("template render error: %v", err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
+	h.render(w, h.tmpl, data)
+}
+
+// dashboardErrors maps the error query parameter that done/undone redirect
+// with to the message shown above the habit list.
+var dashboardErrors = map[string]string{
+	"habit-deleted": "この習慣は削除されたため、達成・取り消しできません",
+}
+
+// redirectAfterDoneChange redirects to the dashboard after done/undone. A
+// habit deleted since the page was opened is reported on the dashboard
+// instead of as an error page.
+func redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action string) {
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	case errors.Is(err, service.ErrHabitNotFound):
+		http.Redirect(w, r, "/?error=habit-deleted", http.StatusSeeOther)
+	default:
+		log.Printf("%s error: %v", action, err)
+		http.Error(w, "failed to "+action, http.StatusInternalServerError)
 	}
-	buf.WriteTo(w)
 }
 
 func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
@@ -208,43 +340,25 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var buf bytes.Buffer
-	if err := h.historyTmpl.Execute(&buf, data); err != nil {
-		log.Printf("template render error: %v", err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
-	buf.WriteTo(w)
+	h.render(w, h.historyTmpl, data)
 }
 
 func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
-	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.Error(w, "invalid habit id", http.StatusBadRequest)
+	habitID, ok := parseHabitID(w, r)
+	if !ok {
 		return
 	}
 
-	if err := h.habitDoneService.MarkDone(r.Context(), habitID); err != nil {
-		log.Printf("mark done error: %v", err)
-		http.Error(w, "failed to record habit completion", http.StatusInternalServerError)
-		return
-	}
-
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	err := h.habitDoneService.MarkDone(r.Context(), habitID)
+	redirectAfterDoneChange(w, r, err, "record habit completion")
 }
 
 func (h *Handler) handleHabitUndone(w http.ResponseWriter, r *http.Request) {
-	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.Error(w, "invalid habit id", http.StatusBadRequest)
+	habitID, ok := parseHabitID(w, r)
+	if !ok {
 		return
 	}
 
-	if err := h.habitDoneService.MarkUndone(r.Context(), habitID); err != nil {
-		log.Printf("mark undone error: %v", err)
-		http.Error(w, "failed to cancel habit completion", http.StatusInternalServerError)
-		return
-	}
-
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	err := h.habitDoneService.MarkUndone(r.Context(), habitID)
+	redirectAfterDoneChange(w, r, err, "cancel habit completion")
 }

@@ -151,6 +151,48 @@ func TestHistoryService_BuildHistory_DescendingOrder(t *testing.T) {
 	}
 }
 
+func TestHistoryService_BuildHistory_MarksDaysBeforeHabitWasAdded(t *testing.T) {
+	habits := []model.Habit{
+		{ID: 1, Name: "早起き", CreatedAt: time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)},
+		// UTC 4/2 15:30 は JST 4/3 0:30 なので、追加日は 4/3
+		{ID: 2, Name: "読書", CreatedAt: time.Date(2026, time.April, 2, 15, 30, 0, 0, time.UTC)},
+	}
+	records := map[string]map[int64]bool{
+		// 追加日より前でも記録があれば達成扱い
+		"2026-04-01": {2: true},
+	}
+
+	svc := service.NewHistoryService(
+		&stubHabitFinder{habits: habits},
+		&stubDateRangeFinder{result: records},
+		fixedNow(2026, time.April, 5),
+	)
+
+	data, err := svc.BuildHistory(context.Background(), "month")
+	if err != nil {
+		t.Fatalf("BuildHistory: %v", err)
+	}
+
+	wantBeforeAdded := map[string]bool{
+		"2026-04-05": false,
+		"2026-04-04": false,
+		"2026-04-03": false, // 追加日
+		"2026-04-02": true,
+		"2026-04-01": false, // 記録がある
+	}
+	if len(data.Rows) != len(wantBeforeAdded) {
+		t.Fatalf("expected %d rows, got %d", len(wantBeforeAdded), len(data.Rows))
+	}
+	for _, row := range data.Rows {
+		if got := row.BeforeAdded[2]; got != wantBeforeAdded[row.Date] {
+			t.Errorf("%s: BeforeAdded[2] = %v, want %v", row.Date, got, wantBeforeAdded[row.Date])
+		}
+		if row.BeforeAdded[1] {
+			t.Errorf("%s: BeforeAdded[1] = true, want false", row.Date)
+		}
+	}
+}
+
 func TestHistoryService_BuildHistory_InvalidRangeFallsBackToMonth(t *testing.T) {
 	svc := service.NewHistoryService(
 		&stubHabitFinder{habits: []model.Habit{{ID: 1, Name: "早起き"}}},

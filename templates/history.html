@@ -68,6 +68,11 @@
       border-collapse: collapse;
     }
 
+    .empty {
+      padding: 16px 0;
+      color: #9ca3af;
+    }
+
     .history-table th {
       font-size: 0.75rem;
       font-weight: 700;
@@ -100,6 +105,7 @@
       <a href="/history?range=month"{{if eq .CurrentRange "month"}} class="active"{{end}}>当月</a>
     </nav>
 
+    {{if .Habits}}
     <table class="history-table">
       <thead>
         <tr>
@@ -113,12 +119,15 @@
           <td class="date-cell">{{.Date}}</td>
           {{$row := .}}
           {{range $.Habits}}
-          <td>{{if index $row.DoneByHabit .ID}}○{{else}}-{{end}}</td>
+          <td>{{if index $row.DoneByHabit .ID}}○{{else if index $row.BeforeAdded .ID}}{{else}}-{{end}}</td>
           {{end}}
         </tr>
         {{end}}
       </tbody>
     </table>
+    {{else}}
+    <p class="empty">習慣がありません</p>
+    {{end}}
   </main>
 </body>
 </html>
