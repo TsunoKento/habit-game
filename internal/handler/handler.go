@@ -106,7 +106,18 @@ var settingsNotices = map[string]string{
 // shown at the top, for errors that belong to no input.
 var settingsErrors = map[string]string{
 	"habit-deleted":  "この習慣はすでに削除されています",
-	"habits-changed": "ほかの画面で習慣が追加・削除されたため、保存できませんでした。最新の内容で入力し直してください",
+	"habits-changed": "ほかの画面で習慣が追加・削除されたため、操作できませんでした。最新の内容でやり直してください",
+}
+
+// redirectIfHabitsChanged redirects to the settings page with the
+// habits-changed message when err is ErrHabitsChanged, and reports whether
+// it did.
+func redirectIfHabitsChanged(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, service.ErrHabitsChanged) {
+		return false
+	}
+	http.Redirect(w, r, "/settings?error=habits-changed", http.StatusSeeOther)
+	return true
 }
 
 func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -163,8 +174,7 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		if errors.Is(err, service.ErrHabitsChanged) {
-			http.Redirect(w, r, "/settings?error=habits-changed", http.StatusSeeOther)
+		if redirectIfHabitsChanged(w, r, err) {
 			return
 		}
 		log.Printf("update settings error: %v", err)
@@ -177,6 +187,9 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleDistribute(w http.ResponseWriter, r *http.Request) {
 	if err := h.service.Distribute(r.Context()); err != nil {
+		if redirectIfHabitsChanged(w, r, err) {
+			return
+		}
 		log.Printf("distribute exp error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
@@ -197,6 +210,9 @@ func (h *Handler) handleAddHabit(w http.ResponseWriter, r *http.Request) {
 			h.renderCurrentSettings(w, r, model.SettingsData{AddError: errMsg, NewHabitName: name})
 			return
 		}
+		if redirectIfHabitsChanged(w, r, err) {
+			return
+		}
 		log.Printf("add habit error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
@@ -214,6 +230,9 @@ func (h *Handler) handleDeleteHabit(w http.ResponseWriter, r *http.Request) {
 	if err := h.service.Delete(r.Context(), habitID); err != nil {
 		if errors.Is(err, service.ErrHabitNotFound) {
 			http.Redirect(w, r, "/settings?error=habit-deleted", http.StatusSeeOther)
+			return
+		}
+		if redirectIfHabitsChanged(w, r, err) {
 			return
 		}
 		log.Printf("delete habit error: %v", err)

@@ -160,7 +160,9 @@ func (r *SQLiteHabitRepository) withTx(ctx context.Context, fn func(tx *sql.Tx) 
 	return nil
 }
 
-// updateExpPerDone updates exp_per_done of the given active habits.
+// updateExpPerDone updates exp_per_done of the given active habits. A habit
+// that is no longer active means the updates were computed from a stale
+// habit list, so it is reported as ErrHabitsChanged.
 func updateExpPerDone(ctx context.Context, tx *sql.Tx, updates map[int64]int) error {
 	stmt, err := tx.PrepareContext(ctx, `UPDATE habits SET exp_per_done = ? WHERE id = ? AND deleted_at IS NULL`)
 	if err != nil {
@@ -173,7 +175,7 @@ func updateExpPerDone(ctx context.Context, tx *sql.Tx, updates map[int64]int) er
 		if err != nil {
 			return fmt.Errorf("update habit %d: %w", id, err)
 		}
-		if err := requireHabitAffected(result, id, ErrHabitNotFound); err != nil {
+		if err := requireHabitAffected(result, id, ErrHabitsChanged); err != nil {
 			return err
 		}
 	}

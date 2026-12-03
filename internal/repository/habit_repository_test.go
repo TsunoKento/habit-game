@@ -149,8 +149,8 @@ func TestSQLiteHabitRepository_Add_RollsBackWhenRedistributionTargetIsNotActive(
 			ctx := context.Background()
 
 			err = repo.Add(ctx, "読書", 34, map[int64]int{1: 33, tt.targetID: 33})
-			if err == nil {
-				t.Fatal("Add returned nil error, want error")
+			if !errors.Is(err, repository.ErrHabitsChanged) {
+				t.Fatalf("Add error = %v, want ErrHabitsChanged", err)
 			}
 
 			habits, err := repo.FindAll(ctx)
@@ -295,6 +295,38 @@ func TestSQLiteHabitRepository_SoftDelete_ReturnsErrorWhenHabitIsNotActive(t *te
 				t.Errorf("habit 3 deleted_at = %q, want it unchanged", deletedAt)
 			}
 		})
+	}
+}
+
+func TestSQLiteHabitRepository_SoftDelete_ReturnsHabitsChangedWhenAnotherHabitIsNotActive(t *testing.T) {
+	conn, err := db.Open(":memory:", migrations.FS)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+
+	// Another tab deleted habit 2 after this delete read the habits.
+	if _, err := conn.Exec(`UPDATE habits SET deleted_at = CURRENT_TIMESTAMP WHERE id = 2`); err != nil {
+		t.Fatalf("soft delete habit 2: %v", err)
+	}
+
+	repo := repository.NewSQLiteHabitRepository(conn)
+	ctx := context.Background()
+
+	err = repo.SoftDelete(ctx, 1, map[int64]int{2: 50, 3: 50})
+	if !errors.Is(err, repository.ErrHabitsChanged) {
+		t.Fatalf("SoftDelete error = %v, want ErrHabitsChanged", err)
+	}
+	if errors.Is(err, repository.ErrHabitNotFound) {
+		t.Fatalf("SoftDelete error = %v, should not report the target habit as not found", err)
+	}
+
+	habits, err := repo.FindAll(ctx)
+	if err != nil {
+		t.Fatalf("FindAll: %v", err)
+	}
+	if len(habits) != 2 || habits[0].ID != 1 || habits[1].ID != 3 {
+		t.Fatalf("FindAll after failed SoftDelete = %#v, want habits 1 and 3 still active", habits)
 	}
 }
 

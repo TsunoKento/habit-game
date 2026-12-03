@@ -274,6 +274,32 @@ func TestPostHabitDelete_RedirectsWithErrorWhenHabitIsAlreadyDeleted(t *testing.
 	}
 }
 
+func TestSettingsActions_RedirectWithErrorWhenOtherHabitsChangedMeanwhile(t *testing.T) {
+	changed := fmt.Errorf("habit 3: %w", service.ErrHabitsChanged)
+	tests := []struct {
+		name string
+		svc  *mockHabitService
+		path string
+		form string
+	}{
+		{"削除", &mockHabitService{deleteFn: func(context.Context, int64) error { return changed }}, "/habits/2/delete", ""},
+		{"追加", &mockHabitService{addFn: func(context.Context, string) error { return changed }}, "/habits", "name=読書"},
+		{"均等に分配", &mockHabitService{distributeFn: func(context.Context) error { return changed }}, "/settings/distribute", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := postForm(newTestHandler(tt.svc), tt.path, tt.form)
+
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("expected status 303, got %d", w.Code)
+			}
+			if location := w.Header().Get("Location"); location != "/settings?error=habits-changed" {
+				t.Fatalf("Location = %q, want /settings?error=habits-changed", location)
+			}
+		})
+	}
+}
+
 func TestPostHabitDelete_ErrorStatus(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -568,7 +594,7 @@ func TestGetSettings_ShowsMessageAtTheTop(t *testing.T) {
 		{"?notice=saved", "保存しました"},
 		{"?notice=distributed", "均等に分配しました"},
 		{"?error=habit-deleted", "この習慣はすでに削除されています"},
-		{"?error=habits-changed", "ほかの画面で習慣が追加・削除されたため、保存できませんでした。最新の内容で入力し直してください"},
+		{"?error=habits-changed", "ほかの画面で習慣が追加・削除されたため、操作できませんでした。最新の内容でやり直してください"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
