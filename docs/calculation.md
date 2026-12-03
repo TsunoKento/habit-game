@@ -2,7 +2,7 @@
 
 ## 総合経験値
 
-全達成記録の `exp_earned` を合計して算出する。`exp_earned` は達成時点の `habits.exp_per_done` を凍結した値であり、後から基本経験値を変更しても過去分は変動しない。
+全達成記録の `exp_earned` を合計して算出する。`exp_earned` は達成を記録した時点（過去日を記録した場合も記録操作時点）の `habits.exp_per_done` を凍結した値であり、後から基本経験値を変更しても過去分は変動しない。
 
 ```text
 Total EXP = SUM(daily_records.exp_earned)

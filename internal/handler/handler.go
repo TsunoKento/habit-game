@@ -18,6 +18,8 @@ type Handler struct {
 	tmpl             *template.Template
 	historyTmpl      *template.Template
 	settingsTmpl     *template.Template
+	dayTmpl          *template.Template
+	notFoundTmpl     *template.Template
 	service          service.HabitService
 	habitDoneService HabitDoneService
 	expService       ExpService
@@ -34,8 +36,11 @@ type HistoryService interface {
 
 type HabitDoneService interface {
 	MarkDone(ctx context.Context, habitID int64) error
+	MarkDoneOn(ctx context.Context, habitID int64, date time.Time) error
 	MarkUndone(ctx context.Context, habitID int64) error
 	DoneHabitIDs(ctx context.Context) (map[int64]bool, error)
+	DoneHabitIDsOn(ctx context.Context, date time.Time) (map[int64]bool, error)
+	IsToday(date time.Time) bool
 	Streak(ctx context.Context, habitID int64) (int, error)
 }
 
@@ -43,6 +48,8 @@ type Deps struct {
 	Tmpl           *template.Template
 	HistoryTmpl    *template.Template
 	SettingsTmpl   *template.Template
+	DayTmpl        *template.Template
+	NotFoundTmpl   *template.Template
 	Service        service.HabitService
 	DoneService    HabitDoneService
 	ExpService     ExpService
@@ -61,14 +68,19 @@ func New(d Deps) http.Handler {
 		tmpl:             d.Tmpl,
 		historyTmpl:      d.HistoryTmpl,
 		settingsTmpl:     d.SettingsTmpl,
+		dayTmpl:          d.DayTmpl,
+		notFoundTmpl:     d.NotFoundTmpl,
 		service:          d.Service,
 		habitDoneService: d.DoneService,
 		expService:       d.ExpService,
 		historyService:   d.HistoryService,
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /", h.handleDashboard)
+	mux.HandleFunc("GET /{$}", h.handleDashboard)
+	mux.HandleFunc("GET /", h.notFound)
 	mux.HandleFunc("GET /history", h.handleHistory)
+	mux.HandleFunc("GET /days/{date}", h.handleDay)
+	mux.HandleFunc("POST /days/{date}/habits/{id}/done", h.handleDayHabitDone)
 	mux.HandleFunc("GET /settings", h.handleSettings)
 	mux.HandleFunc("POST /settings", h.handleUpdateSettings)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)
@@ -86,13 +98,7 @@ func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 	data := model.NewSettingsData(habits, nil, "")
 
-	var buf bytes.Buffer
-	if err := h.settingsTmpl.Execute(&buf, data); err != nil {
-		log.Printf("template render error: %v", err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
-	buf.WriteTo(w)
+	render(w, h.settingsTmpl, data)
 }
 
 func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
@@ -128,13 +134,7 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if errMsg != "" {
 			data := model.NewSettingsData(habits, updates, errMsg)
-			var buf bytes.Buffer
-			if err := h.settingsTmpl.Execute(&buf, data); err != nil {
-				log.Printf("template render error: %v", err)
-				http.Error(w, "render error", http.StatusInternalServerError)
-				return
-			}
-			buf.WriteTo(w)
+			render(w, h.settingsTmpl, data)
 			return
 		}
 		log.Printf("update settings error: %v", err)
@@ -189,13 +189,7 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		TotalExp:   expResult.TotalExp,
 		Habits:     cards,
 	}
-	var buf bytes.Buffer
-	if err := h.tmpl.Execute(&buf, data); err != nil {
-		log.Printf("template render error: %v", err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
-	buf.WriteTo(w)
+	render(w, h.tmpl, data)
 }
 
 func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
@@ -208,13 +202,7 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var buf bytes.Buffer
-	if err := h.historyTmpl.Execute(&buf, data); err != nil {
-		log.Printf("template render error: %v", err)
-		http.Error(w, "render error", http.StatusInternalServerError)
-		return
-	}
-	buf.WriteTo(w)
+	render(w, h.historyTmpl, data)
 }
 
 func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
@@ -247,4 +235,108 @@ func (h *Handler) handleHabitUndone(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// render はテンプレートを 200 で書き出す。
+func render(w http.ResponseWriter, tmpl *template.Template, data any) {
+	renderStatus(w, http.StatusOK, tmpl, data)
+}
+
+// renderStatus はテンプレートをバッファに描画してから、status を付けてレスポンスに書き出す。
+// 描画に失敗した場合は途中まで書き出さずに 500 を返す。
+func renderStatus(w http.ResponseWriter, status int, tmpl *template.Template, data any) {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		log.Printf("template render error: %v", err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if _, err := buf.WriteTo(w); err != nil {
+		log.Printf("write response error: %v", err)
+	}
+}
+
+// notFound は 404 ページを表示する。URL はそのままでリダイレクトはしない。
+// 定義されていない GET パスのハンドラとしても使う。
+func (h *Handler) notFound(w http.ResponseWriter, _ *http.Request) {
+	renderStatus(w, http.StatusNotFound, h.notFoundTmpl, nil)
+}
+
+// parseDatePath はパスの {date}（YYYY-MM-DD）を JST の日付として読む。
+func parseDatePath(r *http.Request) (time.Time, error) {
+	return time.ParseInLocation(time.DateOnly, r.PathValue("date"), service.JST)
+}
+
+func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
+	date, err := parseDatePath(r)
+	if err != nil {
+		h.notFound(w, r)
+		return
+	}
+	if h.habitDoneService.IsToday(date) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+
+	doneIDs, err := h.habitDoneService.DoneHabitIDsOn(r.Context(), date)
+	if errors.Is(err, service.ErrFutureDate) {
+		h.notFound(w, r)
+		return
+	}
+	if err != nil {
+		log.Printf("fetch done habits error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	habits, err := h.service.FindAll(r.Context())
+	if err != nil {
+		log.Printf("find habits error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	cards := make([]model.HabitCard, len(habits))
+	for i, hab := range habits {
+		cards[i] = model.HabitCard{
+			ID:   hab.ID,
+			Name: hab.Name,
+			Done: doneIDs[hab.ID],
+		}
+	}
+
+	data := model.DayData{
+		Date:    formatDate(date),
+		DateKey: date.Format(time.DateOnly),
+		Habits:  cards,
+	}
+	render(w, h.dayTmpl, data)
+}
+
+func (h *Handler) handleDayHabitDone(w http.ResponseWriter, r *http.Request) {
+	date, err := parseDatePath(r)
+	if err != nil {
+		http.Error(w, "invalid date", http.StatusBadRequest)
+		return
+	}
+	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid habit id", http.StatusBadRequest)
+		return
+	}
+
+	err = h.habitDoneService.MarkDoneOn(r.Context(), habitID, date)
+	if errors.Is(err, service.ErrFutureDate) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		log.Printf("mark done on date error: %v", err)
+		http.Error(w, "failed to record habit completion", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/days/"+date.Format(time.DateOnly), http.StatusSeeOther)
 }
