@@ -29,7 +29,7 @@
 | id | INTEGER | 主キー |
 | habit_id | INTEGER | habits.id への参照 |
 | date | DATE | 達成した対象日 |
-| exp_earned | INTEGER | 達成時点の `habits.exp_per_done` のスナップショット |
+| exp_earned | INTEGER | 達成を記録した時点の `habits.exp_per_done` のスナップショット（過去日を記録した場合も記録操作時点の値） |
 | created_at | DATETIME | 作成日時 |
 
 ### 制約

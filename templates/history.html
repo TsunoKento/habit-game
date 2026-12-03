@@ -91,6 +91,14 @@
       font-size: 0.75rem;
       color: #9ca3af;
     }
+
+    .history-table td.date-cell a {
+      color: inherit;
+    }
+
+    .history-table td.date-cell a:hover {
+      color: #111;
+    }
   </style>
 </head>
 <body>
@@ -116,7 +124,7 @@
       <tbody>
         {{range .Rows}}
         <tr>
-          <td class="date-cell">{{.Date}}</td>
+          <td class="date-cell"><a href="/days/{{.Date}}">{{.Date}}</a></td>
           {{$row := .}}
           {{range $.Habits}}
           <td>{{if index $row.DoneByHabit .ID}}○{{else if index $row.BeforeAdded .ID}}{{else}}-{{end}}</td>

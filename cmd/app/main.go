@@ -29,6 +29,8 @@ func main() {
 	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
 	historyTmpl := template.Must(template.ParseFS(templates.FS, "history.html"))
 	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
+	dayTmpl := template.Must(template.ParseFS(templates.FS, "day.html"))
+	notFoundTmpl := template.Must(template.ParseFS(templates.FS, "notfound.html"))
 
 	habitRepository := repository.NewSQLiteHabitRepository(conn)
 	habitService := service.NewHabitService(habitRepository)
@@ -42,6 +44,8 @@ func main() {
 		Tmpl:           indexTmpl,
 		HistoryTmpl:    historyTmpl,
 		SettingsTmpl:   settingsTmpl,
+		DayTmpl:        dayTmpl,
+		NotFoundTmpl:   notFoundTmpl,
 		Service:        habitService,
 		DoneService:    habitDoneService,
 		ExpService:     expService,
