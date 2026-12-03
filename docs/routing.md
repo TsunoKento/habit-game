@@ -17,7 +17,13 @@
 | POST | `/settings/distribute` | 基本経験値の均等分配 |
 | GET | 上記以外のパス | 404 画面表示 |
 
-`POST /habits`・`POST /habits/:id/delete`・`POST /settings`・`POST /settings/distribute` は、成功すると完了メッセージの種類を付けて `/settings?notice={種類}` にリダイレクトする。入力エラーのときは、入力した値を保持するためリダイレクトせず、設定画面をエラーメッセージ付きで表示する。すでに削除した習慣を削除しようとしたときは `/settings?error=habit-deleted` にリダイレクトし、設定画面の上部にメッセージを表示する。`POST /settings` で、フォームの習慣（`exp_{id}`）が現在の習慣と食い違うとき（ほかの画面で追加・削除された後の古いフォーム）は保存せず、`/settings?error=habits-changed` にリダイレクトする。`POST /habits`・`POST /habits/:id/delete`・`POST /settings`・`POST /settings/distribute` の処理中にほかの画面で習慣が追加・削除された場合も、何も変更せずに `/settings?error=habits-changed` にリダイレクトする。
+`POST /habits`・`POST /habits/:id/delete`・`POST /settings`・`POST /settings/distribute` は、成功すると完了メッセージの種類を付けて `/settings?notice={種類}` にリダイレクトする。失敗したときは次のとおり。
+
+- `POST /habits`・`POST /settings` の入力エラー（習慣名・基本経験値）: 入力した値を保持するためリダイレクトせず、設定画面をエラーメッセージ付きで表示する
+- `POST /habits/:id/delete` で、すでに削除した習慣だったとき: `/settings?error=habit-deleted` にリダイレクトし、設定画面の上部にメッセージを表示する
+- `POST /settings` で、フォームの習慣（`exp_{id}`）が現在の習慣と食い違うとき（ほかの画面で追加・削除された後の古いフォーム）: 保存せず、`/settings?error=habits-changed` にリダイレクトする
+- 4つとも、処理中にほかの画面で習慣が追加・削除されたとき: 何も変更せず、`/settings?error=habits-changed` にリダイレクトする
+- `POST /habits/:id/delete` の `:id` が数値でないときや、フォームを読めないとき: HTTP 400 を返す
 
 | notice | 完了メッセージ |
 |---|---|
