@@ -274,6 +274,74 @@ func TestPostHabitDelete_ErrorStatus(t *testing.T) {
 	}
 }
 
+func TestPostSettings_DoesNotSaveWhenHabitsChangedSinceThePageWasOpened(t *testing.T) {
+	tests := []struct {
+		name    string
+		current []model.Habit
+		form    string
+	}{
+		{
+			name:    "ほかの画面で削除された",
+			current: threeSettingsHabits()[:2],
+			form:    "name_1=早起き&exp_1=33&name_2=英語学習&exp_2=33&name_3=運動&exp_3=34",
+		},
+		{
+			name:    "ほかの画面で追加された",
+			current: append(threeSettingsHabits(), model.Habit{ID: 4, Name: "読書", ExpPerDone: 25}),
+			form:    "name_1=早起き&exp_1=33&name_2=英語学習&exp_2=33&name_3=運動&exp_3=34",
+		},
+		{
+			name:    "ほかの画面で最後の1件が削除された",
+			current: []model.Habit{},
+			form:    "name_1=早起き&exp_1=100",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			svc := &mockHabitService{
+				habits: tt.current,
+				settingsFn: func(context.Context, []model.Habit) error {
+					called = true
+					return nil
+				},
+			}
+
+			w := postForm(newTestHandler(svc), "/settings", tt.form)
+
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("expected status 303, got %d", w.Code)
+			}
+			if location := w.Header().Get("Location"); location != "/settings?error=habits-changed" {
+				t.Fatalf("Location = %q, want /settings?error=habits-changed", location)
+			}
+			if called {
+				t.Fatal("UpdateSettings should not be called for a stale form")
+			}
+		})
+	}
+}
+
+func TestPostSettings_SavesWhenThereAreNoHabits(t *testing.T) {
+	called := false
+	svc := &mockHabitService{
+		habits: []model.Habit{},
+		settingsFn: func(context.Context, []model.Habit) error {
+			called = true
+			return nil
+		},
+	}
+
+	w := postForm(newTestHandler(svc), "/settings", "")
+
+	if location := w.Header().Get("Location"); w.Code != http.StatusSeeOther || location != "/settings?notice=saved" {
+		t.Fatalf("got status %d and Location %q, want 303 to /settings?notice=saved", w.Code, location)
+	}
+	if !called {
+		t.Fatal("expected UpdateSettings to be called")
+	}
+}
+
 func TestPostSettings_UpdatesNamesAndExp(t *testing.T) {
 	var got []model.Habit
 	svc := &mockHabitService{
@@ -475,6 +543,7 @@ func TestGetSettings_ShowsMessageAtTheTop(t *testing.T) {
 		{"?notice=saved", "保存しました"},
 		{"?notice=distributed", "均等に分配しました"},
 		{"?error=habit-deleted", "この習慣はすでに削除されています"},
+		{"?error=habits-changed", "ほかの画面で習慣が追加・削除されたため、保存できませんでした。最新の内容で入力し直してください"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {

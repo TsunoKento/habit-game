@@ -14,7 +14,7 @@
 | POST | `/settings` | 設定の保存（習慣名・基本経験値） |
 | POST | `/settings/distribute` | 基本経験値の均等分配 |
 
-`POST /habits`・`POST /habits/:id/delete`・`POST /settings`・`POST /settings/distribute` は、成功すると完了メッセージの種類を付けて `/settings?notice={種類}` にリダイレクトする。入力エラーのときは、入力した値を保持するためリダイレクトせず、設定画面をエラーメッセージ付きで表示する。すでに削除した習慣を削除しようとしたときは `/settings?error=habit-deleted` にリダイレクトし、設定画面の上部にメッセージを表示する。
+`POST /habits`・`POST /habits/:id/delete`・`POST /settings`・`POST /settings/distribute` は、成功すると完了メッセージの種類を付けて `/settings?notice={種類}` にリダイレクトする。入力エラーのときは、入力した値を保持するためリダイレクトせず、設定画面をエラーメッセージ付きで表示する。すでに削除した習慣を削除しようとしたときは `/settings?error=habit-deleted` にリダイレクトし、設定画面の上部にメッセージを表示する。`POST /settings` で、フォームの習慣（`exp_{id}`）が現在の習慣と食い違うとき（ほかの画面で追加・削除された後の古いフォーム）は保存せず、`/settings?error=habits-changed` にリダイレクトする。
 
 | notice | 完了メッセージ |
 |---|---|

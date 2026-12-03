@@ -7,7 +7,9 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"habit-game/internal/model"
@@ -91,7 +93,8 @@ var settingsNotices = map[string]string{
 // settingsErrors maps the error query parameter of /settings to the message
 // shown at the top, for errors that belong to no input.
 var settingsErrors = map[string]string{
-	"habit-deleted": "この習慣はすでに削除されています",
+	"habit-deleted":  "この習慣はすでに削除されています",
+	"habits-changed": "ほかの画面で習慣が追加・削除されたため、保存できませんでした。最新の内容で入力し直してください",
 }
 
 func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -112,6 +115,13 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("find habits error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	// A form opened before a habit was added or deleted elsewhere has rows for
+	// a different set of habits; saving it would drop or blank some of them.
+	if !formMatchesHabits(r.PostForm, habits) {
+		http.Redirect(w, r, "/settings?error=habits-changed", http.StatusSeeOther)
 		return
 	}
 
@@ -213,6 +223,26 @@ func settingsErrorMessage(err error) string {
 		return "習慣は100件までしか登録できません"
 	}
 	return ""
+}
+
+// formMatchesHabits reports whether the settings form has an exp_{id} field
+// for exactly the given habits.
+func formMatchesHabits(form url.Values, habits []model.Habit) bool {
+	formIDs := make(map[string]bool)
+	for key := range form {
+		if id, ok := strings.CutPrefix(key, "exp_"); ok {
+			formIDs[id] = true
+		}
+	}
+	if len(formIDs) != len(habits) {
+		return false
+	}
+	for _, h := range habits {
+		if !formIDs[strconv.FormatInt(h.ID, 10)] {
+			return false
+		}
+	}
+	return true
 }
 
 // errorMessages converts validation errors keyed by habit id into the
