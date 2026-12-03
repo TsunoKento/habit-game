@@ -1449,16 +1449,19 @@ func TestGetDashboard_ShowsExpAndLevel(t *testing.T) {
 
 // newDayHandler は過去日画面のテスト用に、習慣2件と実テンプレートで handler を組み立てる。
 func newDayHandler(doneSvc habitDoneServiceStub) http.Handler {
+	return newDayHandlerWithHabits([]model.Habit{
+		{ID: 1, Name: "早起き"},
+		{ID: 2, Name: "英語学習"},
+	}, doneSvc)
+}
+
+// newDayHandlerWithHabits は、FindAll が habits を返す過去日画面の handler を組み立てる。
+func newDayHandlerWithHabits(habits []model.Habit, doneSvc habitDoneServiceStub) http.Handler {
 	return handler.New(handler.Deps{
 		DayTmpl:      template.Must(template.ParseFS(templates.FS, "day.html")),
 		NotFoundTmpl: template.Must(template.ParseFS(templates.FS, "notfound.html")),
-		Service: &mockHabitService{
-			habits: []model.Habit{
-				{ID: 1, Name: "早起き"},
-				{ID: 2, Name: "英語学習"},
-			},
-		},
-		DoneService: doneSvc,
+		Service:      &mockHabitService{habits: habits},
+		DoneService:  doneSvc,
 	})
 }
 
@@ -1648,6 +1651,19 @@ func TestGetDay_ShowsErrorAboveHabitList(t *testing.T) {
 	body := getBody(t, h, "/days/2026-03-20?error=habit-deleted")
 
 	assertInOrder(t, body, "<main>", "この習慣は削除されたため、達成できません", "早起き")
+}
+
+func TestGetDay_ShowsEmptyStateWhenThereAreNoHabits(t *testing.T) {
+	h := newDayHandlerWithHabits([]model.Habit{}, habitDoneServiceStub{})
+
+	body := getBody(t, h, "/days/2026-03-20")
+
+	if !strings.Contains(body, "習慣がありません") {
+		t.Error("body does not contain the empty-state message")
+	}
+	if strings.Contains(body, `class="habit-list"`) {
+		t.Error("body shows the habit list, want the empty-state message instead")
+	}
 }
 
 func TestGetDay_IgnoresUnknownErrorKey(t *testing.T) {
