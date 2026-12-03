@@ -1098,3 +1098,23 @@ func TestPostDayHabitDone_ReturnsBadRequestForInvalidPath(t *testing.T) {
 		})
 	}
 }
+
+func TestGetUnknownPath_ShowsNotFoundPage(t *testing.T) {
+	h := handler.New(handler.Deps{
+		Tmpl:         template.Must(template.ParseFS(templates.FS, "index.html")),
+		NotFoundTmpl: template.Must(template.ParseFS(templates.FS, "notfound.html")),
+		Service:      &mockHabitService{},
+		DoneService:  habitDoneServiceStub{},
+		ExpService:   expServiceStub{},
+	})
+
+	for _, path := range []string{"/no-such-page", "/days/2026-03-20/extra"} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+
+			assertNotFoundPage(t, w)
+		})
+	}
+}

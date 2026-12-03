@@ -11,5 +11,6 @@
 | POST | `/days/:date/habits/:id/done` | 習慣の過去日達成記録（未来日・不正な日付は 400） |
 | GET | `/history` | 履歴表示 |
 | GET | `/settings` | 設定表示 |
+| GET | 上記以外のパス | 404 画面表示 |
 
 ※ Go の標準 `net/http` を使う場合はルーティング実装に合わせてパス設計を調整する。

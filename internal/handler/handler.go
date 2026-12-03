@@ -76,7 +76,8 @@ func New(d Deps) http.Handler {
 		historyService:   d.HistoryService,
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /", h.handleDashboard)
+	mux.HandleFunc("GET /{$}", h.handleDashboard)
+	mux.HandleFunc("GET /", h.notFound)
 	mux.HandleFunc("GET /history", h.handleHistory)
 	mux.HandleFunc("GET /days/{date}", h.handleDay)
 	mux.HandleFunc("POST /days/{date}/habits/{id}/done", h.handleDayHabitDone)
@@ -258,7 +259,8 @@ func renderStatus(w http.ResponseWriter, status int, tmpl *template.Template, da
 }
 
 // notFound は 404 ページを表示する。URL はそのままでリダイレクトはしない。
-func (h *Handler) notFound(w http.ResponseWriter) {
+// 定義されていない GET パスのハンドラとしても使う。
+func (h *Handler) notFound(w http.ResponseWriter, _ *http.Request) {
 	renderStatus(w, http.StatusNotFound, h.notFoundTmpl, nil)
 }
 
@@ -270,7 +272,7 @@ func parseDatePath(r *http.Request) (time.Time, error) {
 func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 	date, err := parseDatePath(r)
 	if err != nil {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	if h.habitDoneService.IsToday(date) {
@@ -280,7 +282,7 @@ func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 
 	doneIDs, err := h.habitDoneService.DoneHabitIDsOn(r.Context(), date)
 	if errors.Is(err, service.ErrFutureDate) {
-		h.notFound(w)
+		h.notFound(w, r)
 		return
 	}
 	if err != nil {
