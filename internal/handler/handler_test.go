@@ -1282,7 +1282,8 @@ func TestGetHistory_ShowsBlankCellBeforeHabitWasAdded(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Code)
 	}
 	body := w.Body.String()
-	// 早起きは未達成（-）、読書は追加前なので空欄
+	// 早起きは未達成（-）、読書は追加前なので空欄。列の順に並ぶ
+	assertInOrder(t, body, "2026-04-11</a></td>", "<td>-</td>", "<td></td>", "</tr>")
 	if got := strings.Count(body, "<td>-</td>"); got != 1 {
 		t.Errorf("count of <td>-</td> = %d, want 1", got)
 	}
