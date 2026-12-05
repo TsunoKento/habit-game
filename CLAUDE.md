@@ -49,15 +49,23 @@ habit-game/
 
 ### issue の進め方
 
-1 issue につき、以下のスキルを順に使う。
+1 issue（分けた場合は sub-issue）を 1 PR で進め、以下のスキルを順に使う。
 
-1. `/issue` — issue を作成し、worktree・ブランチ・`.env` を用意して、セッションを worktree に切り替える
-2. `/implement {N}` — 達成基準を振る舞いに分解し、TDD で1つずつ実装する（サイクルごとに確認を挟む）
-3. `/review {N}` — `/code-review` と `/simplify` で修正し、達成基準を確認して issue にチェックを付ける
-4. `/commit` — Conventional Commits 形式でコミットする
-5. push・PR 作成 — `Closes #{N}` を付けて PR を作成する
-6. `/coderabbit` — CodeRabbit の指摘に対応する（修正は1件ずつ個別にコミット）
-7. `/post-merge` — マージ後、セッションを main に戻し、worktree とブランチを削除する
+1. `/issue` — issue を作成し、worktree・ブランチ・`.env` を用意して、セッションを worktree に切り替える。作成済みの issue（次の sub-issue など）は `/issue {N}` で worktree だけを用意する
+2. 仕様の確認 — 仕様が変わる場合は、実装の前に docs だけを更新してコミットし、`/pr {N} --draft` でドラフト PR を作る。ユーザーが PR で docs を確認して OK を出したら、残りの達成基準を `/implement` で進める
+3. `/implement {N}` — 達成基準を振る舞いに分解し、TDD で1つずつ実装する。サイクルの間では止まらず、達成基準を1つ満たすごとにコミットする
+4. `/review {N}` — ブランチ全体を `/code-review` と `/simplify` で修正し、達成基準を確認して issue にチェックを付ける
+5. `/commit` — `/review` での修正を Conventional Commits 形式でコミットする
+6. `/pr {N}` — push して、ドラフト PR を Ready for review にする（ドラフト PR がなければ `Closes #{N}` を付けて PR を作成する）
+7. `/coderabbit` — CodeRabbit の指摘に対応する（修正は1件ずつ個別にコミット）
+8. `/post-merge` — マージ後、セッションを main に戻し、worktree とブランチを削除する
+
+### issue の大きさ
+
+PR は一度に読み切れる大きさに保つ。単独でリリースできる機能が2つ以上入る場合は、親 issue と sub-issue に分け、sub-issue ごとに上の流れを回す。分け方は `/issue` が下書きの段階で提案する。
+
+- 次の sub-issue は、前の sub-issue の PR がマージされてから始める
+- 親 issue は sub-issue の PR では閉じないため、最後の sub-issue の PR には親 issue の `Closes #{親の番号}` も付ける
 
 ### TDD（テスト駆動開発）
 
