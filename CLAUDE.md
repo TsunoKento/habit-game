@@ -52,11 +52,11 @@ habit-game/
 1 issue（分けた場合は sub-issue）を 1 PR で進め、以下のスキルを順に使う。
 
 1. `/issue` — issue を作成し、worktree・ブランチ・`.env` を用意して、セッションを worktree に切り替える。作成済みの issue（次の sub-issue など）は `/issue {N}` で worktree だけを用意する
-2. 仕様の確認 — 仕様が変わる場合は、実装の前に docs だけを更新してコミット・push し、`Closes #{N}` を付けたドラフト PR を作る。ユーザーが PR で docs を確認して OK を出したら、残りの達成基準を `/implement` で進める
+2. 仕様の確認 — 仕様が変わる場合は、実装の前に docs だけを更新してコミットし、`/pr {N} --draft` でドラフト PR を作る。ユーザーが PR で docs を確認して OK を出したら、残りの達成基準を `/implement` で進める
 3. `/implement {N}` — 達成基準を振る舞いに分解し、TDD で1つずつ実装する。サイクルの間では止まらず、達成基準を1つ満たすごとにコミットする
 4. `/review {N}` — ブランチ全体を `/code-review` と `/simplify` で修正し、達成基準を確認して issue にチェックを付ける
 5. `/commit` — `/review` での修正を Conventional Commits 形式でコミットする
-6. push・PR — push して、ドラフト PR を Ready for review にする（ドラフト PR がなければ `Closes #{N}` を付けて PR を作成する）
+6. `/pr {N}` — push して、ドラフト PR を Ready for review にする（ドラフト PR がなければ `Closes #{N}` を付けて PR を作成する）
 7. `/coderabbit` — CodeRabbit の指摘に対応する（修正は1件ずつ個別にコミット）
 8. `/post-merge` — マージ後、セッションを main に戻し、worktree とブランチを削除する
 
