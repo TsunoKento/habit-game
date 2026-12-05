@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"habit-game/internal/db"
@@ -67,6 +68,51 @@ func TestDailyRecordRepository_DeleteByHabitAndDate(t *testing.T) {
 	}
 	if done[1] {
 		t.Fatal("expected habit 1 to not be done after delete")
+	}
+}
+
+func TestDailyRecordRepository_DeleteByHabitAndDate_NoRecordIsNotAnError(t *testing.T) {
+	conn, err := db.Open(":memory:", migrations.FS)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+
+	repo := repository.NewDailyRecord(conn)
+
+	if err := repo.DeleteByHabitAndDate(context.Background(), 1, "2026-03-26"); err != nil {
+		t.Fatalf("DeleteByHabitAndDate for an active habit without a record: %v", err)
+	}
+}
+
+func TestDailyRecordRepository_DeleteByHabitAndDate_KeepsRecordOfDeletedHabit(t *testing.T) {
+	conn, err := db.Open(":memory:", migrations.FS)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+
+	repo := repository.NewDailyRecord(conn)
+	ctx := context.Background()
+	date := "2026-03-26"
+
+	if err := repo.Create(ctx, 2, date); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := conn.Exec(`UPDATE habits SET deleted_at = CURRENT_TIMESTAMP WHERE id = 2`); err != nil {
+		t.Fatalf("soft delete habit 2: %v", err)
+	}
+
+	if err := repo.DeleteByHabitAndDate(ctx, 2, date); !errors.Is(err, repository.ErrHabitNotFound) {
+		t.Fatalf("error = %v, want ErrHabitNotFound", err)
+	}
+
+	done, err := repo.FindDoneHabitIDsByDate(ctx, date)
+	if err != nil {
+		t.Fatalf("FindDoneHabitIDsByDate: %v", err)
+	}
+	if !done[2] {
+		t.Fatal("record of deleted habit 2 was removed")
 	}
 }
 
@@ -330,7 +376,35 @@ func TestDailyRecordRepository_Create_ReturnsErrorForUnknownHabit(t *testing.T) 
 	defer conn.Close()
 
 	repo := repository.NewDailyRecord(conn)
-	if err := repo.Create(context.Background(), 999, "2026-05-01"); err == nil {
-		t.Fatal("expected error for unknown habit_id, got nil")
+	if err := repo.Create(context.Background(), 999, "2026-05-01"); !errors.Is(err, repository.ErrHabitNotFound) {
+		t.Fatalf("error = %v, want ErrHabitNotFound", err)
+	}
+}
+
+func TestDailyRecordRepository_Create_ReturnsErrorForDeletedHabit(t *testing.T) {
+	conn, err := db.Open(":memory:", migrations.FS)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.Exec(`UPDATE habits SET deleted_at = CURRENT_TIMESTAMP WHERE id = 2`); err != nil {
+		t.Fatalf("soft delete habit 2: %v", err)
+	}
+
+	repo := repository.NewDailyRecord(conn)
+	ctx := context.Background()
+	date := "2026-05-01"
+
+	if err := repo.Create(ctx, 2, date); !errors.Is(err, repository.ErrHabitNotFound) {
+		t.Fatalf("error = %v, want ErrHabitNotFound", err)
+	}
+
+	done, err := repo.FindDoneHabitIDsByDate(ctx, date)
+	if err != nil {
+		t.Fatalf("FindDoneHabitIDsByDate: %v", err)
+	}
+	if done[2] {
+		t.Fatal("deleted habit 2 was recorded as done")
 	}
 }

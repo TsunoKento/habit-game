@@ -99,36 +99,48 @@ func (r *DailyRecord) FindByDateRange(ctx context.Context, from, to string) (map
 }
 
 func (r *DailyRecord) DeleteByHabitAndDate(ctx context.Context, habitID int64, date string) error {
-	if _, err := r.db.ExecContext(ctx, `
-		DELETE FROM daily_records WHERE habit_id = ? AND date = ?
-	`, habitID, date); err != nil {
+	result, err := r.db.ExecContext(ctx, `
+		DELETE FROM daily_records
+		WHERE habit_id = ? AND date = ?
+		  AND EXISTS(SELECT 1 FROM habits WHERE id = ? AND deleted_at IS NULL)
+	`, habitID, date, habitID)
+	if err != nil {
 		return fmt.Errorf("delete daily_records: %w", err)
 	}
-	return nil
+	return r.requireHabitActiveIfUnaffected(ctx, result, habitID)
 }
 
 func (r *DailyRecord) Create(ctx context.Context, habitID int64, date string) error {
 	result, err := r.db.ExecContext(ctx, `
 		INSERT OR IGNORE INTO daily_records (habit_id, date, exp_earned)
-		SELECT ?, ?, exp_per_done FROM habits WHERE id = ?
+		SELECT ?, ?, exp_per_done FROM habits WHERE id = ? AND deleted_at IS NULL
 	`, habitID, date, habitID)
 	if err != nil {
 		return fmt.Errorf("insert daily_records: %w", err)
 	}
+	return r.requireHabitActiveIfUnaffected(ctx, result, habitID)
+}
+
+// requireHabitActiveIfUnaffected tells "nothing to change" apart from
+// "habit missing or deleted" when a statement guarded by the habit being
+// active changed no rows. Only the latter is an error.
+func (r *DailyRecord) requireHabitActiveIfUnaffected(ctx context.Context, result sql.Result, habitID int64) error {
 	affected, err := result.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("rows affected: %w", err)
 	}
-	if affected == 0 {
-		var exists bool
-		if err := r.db.QueryRowContext(ctx,
-			`SELECT EXISTS(SELECT 1 FROM habits WHERE id = ?)`, habitID,
-		).Scan(&exists); err != nil {
-			return fmt.Errorf("check habit exists: %w", err)
-		}
-		if !exists {
-			return fmt.Errorf("habit %d not found", habitID)
-		}
+	if affected > 0 {
+		return nil
+	}
+
+	var active bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM habits WHERE id = ? AND deleted_at IS NULL)`, habitID,
+	).Scan(&active); err != nil {
+		return fmt.Errorf("check habit exists: %w", err)
+	}
+	if !active {
+		return fmt.Errorf("habit %d: %w", habitID, ErrHabitNotFound)
 	}
 	return nil
 }

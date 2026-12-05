@@ -57,13 +57,25 @@ func (s *HistoryService) BuildHistory(ctx context.Context, rangeType string) (*m
 		return nil, fmt.Errorf("find records: %w", err)
 	}
 
+	addedDates := make(map[int64]string, len(habits))
+	for _, h := range habits {
+		addedDates[h.ID] = dateKey(h.CreatedAt)
+	}
+
 	var rows []model.HistoryRow
 	for d := to; !d.Before(from); d = d.AddDate(0, 0, -1) {
 		dateStr := d.Format(time.DateOnly)
-		rows = append(rows, model.HistoryRow{
-			Date:        dateStr,
-			DoneByHabit: records[dateStr],
-		})
+		row := model.HistoryRow{Date: dateStr, DoneByHabit: records[dateStr]}
+		for _, h := range habits {
+			// YYYY-MM-DD strings compare in date order.
+			if dateStr < addedDates[h.ID] && !row.DoneByHabit[h.ID] {
+				if row.BeforeAdded == nil {
+					row.BeforeAdded = make(map[int64]bool)
+				}
+				row.BeforeAdded[h.ID] = true
+			}
+		}
+		rows = append(rows, row)
 	}
 
 	return &model.HistoryData{

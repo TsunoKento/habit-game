@@ -95,6 +95,18 @@
       outline: 2px solid #2563eb;
       outline-offset: 2px;
     }
+
+    .error {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #dc2626;
+      padding: 12px 0 0;
+    }
+
+    .empty {
+      padding: 16px 0;
+      color: #9ca3af;
+    }
   </style>
 </head>
 <body>
@@ -105,6 +117,8 @@
   </header>
 
   <main>
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    {{if .Habits}}
     <ul class="habit-list">
       {{range .Habits}}
       <li class="habit-item">
@@ -119,6 +133,9 @@
       </li>
       {{end}}
     </ul>
+    {{else}}
+    <p class="empty">習慣がありません</p>
+    {{end}}
   </main>
 </body>
 </html>

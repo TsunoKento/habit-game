@@ -8,8 +8,15 @@
 |---|---|---|
 | id | INTEGER | 主キー |
 | name | TEXT | 習慣名 |
-| exp_per_done | INTEGER | 1回達成時の基本経験値（全習慣の合計が100になるように設定） |
+| exp_per_done | INTEGER | 1回達成時の基本経験値（削除していない習慣の合計が100になるように設定） |
 | created_at | DATETIME | 作成日時 |
+| deleted_at | DATETIME | 論理削除した日時（NULL は削除していない習慣） |
+
+### 備考
+
+- 習慣の削除は論理削除とし、`deleted_at` に日時を設定する。物理削除はしないため `daily_records` の `ON DELETE CASCADE` は働かず、達成記録は残る
+- `name` にユニーク制約は持たない。削除していない習慣同士の重複はアプリ側（service 層）で検査する（SQLite の UNIQUE は1行ごとに検査されるため、1回の保存で名前を入れ替えると途中で制約違反になる）
+- `created_at` は UTC で保存される（`CURRENT_TIMESTAMP`）。履歴画面で追加日と比べるときは JST の日付に換算する
 
 ---
 

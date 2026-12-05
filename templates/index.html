@@ -64,6 +64,18 @@
       list-style: none;
     }
 
+    .error {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #dc2626;
+      padding: 12px 0 0;
+    }
+
+    .empty {
+      padding: 16px 0;
+      color: #9ca3af;
+    }
+
     .habit-item {
       display: flex;
       align-items: center;
@@ -141,6 +153,8 @@
   </header>
 
   <main>
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    {{if not .Habits}}<p class="empty">習慣がありません。設定から追加してください</p>{{end}}
     <ul class="habit-list">
       {{range .Habits}}
       <li class="habit-item">

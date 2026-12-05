@@ -26,16 +26,21 @@
       font-weight: 700;
     }
 
+    .back-link,
+    .text-btn {
+      font-size: 0.75rem;
+      color: #9ca3af;
+    }
+
+    .back-link:hover,
+    .text-btn:hover {
+      color: #111;
+    }
+
     .back-link {
       display: inline-block;
       margin-top: 4px;
-      font-size: 0.75rem;
-      color: #9ca3af;
       text-decoration: none;
-    }
-
-    .back-link:hover {
-      color: #111;
     }
 
     main {
@@ -51,23 +56,84 @@
       padding: 16px 0 8px;
     }
 
+    .notice,
     .error {
       font-size: 0.75rem;
-      color: #dc2626;
+      font-weight: 700;
+      color: #111;
       padding: 12px 0 0;
     }
 
-    .habit-exp-item {
-      display: flex;
+    .error {
+      color: #dc2626;
+    }
+
+    .empty {
+      padding: 16px 0;
+      color: #9ca3af;
+    }
+
+    /* Inputs and the delete button sit on the first line. Errors go on the
+       lines below, so a long message never changes the column widths. */
+    .habit-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 64px auto;
       align-items: center;
-      justify-content: space-between;
+      gap: 4px 12px;
       padding: 12px 0;
       border-bottom: 1px solid #e5e5e5;
     }
 
-    .habit-exp-name {
+    .habit-row .habit-name-input { grid-area: 1 / 1; }
+    .habit-row .habit-exp-input { grid-area: 1 / 2; }
+    .habit-row .text-btn { grid-area: 1 / 3; }
+    .habit-row .name-error { grid-area: 2 / 1; }
+
+    /* Right-aligned with the exp input, which is too narrow for the text. */
+    .habit-row .exp-error {
+      grid-row: 3;
+      grid-column: 1 / 3;
+      justify-self: end;
+    }
+
+    .add-form {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 0 0 12px;
+      border-bottom: 1px solid #e5e5e5;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .name-field {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .field-error {
+      font-size: 0.75rem;
+      color: #dc2626;
+    }
+
+    .habit-name-input {
+      width: 100%;
+      padding: 4px 8px;
       font-size: 1rem;
       font-weight: 700;
+      color: #111;
+      border: 1px solid #e5e5e5;
+    }
+
+    .text-btn {
+      padding: 4px 0;
+      background: none;
+      border: none;
+      cursor: pointer;
     }
 
     .habit-exp-input {
@@ -78,6 +144,12 @@
       text-align: right;
     }
 
+    .habit-name-input[aria-invalid="true"],
+    .habit-exp-input[aria-invalid="true"] {
+      border-color: #dc2626;
+    }
+
+    .habit-name-input:focus,
     .habit-exp-input:focus {
       outline: 2px solid #2563eb;
       outline-offset: 1px;
@@ -85,30 +157,52 @@
 
     .total-row {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       padding: 12px 0;
       font-size: 0.75rem;
       color: #9ca3af;
     }
 
-    .save-btn {
-      display: block;
+    .total-field {
+      align-items: flex-end;
+    }
+
+    .actions {
+      display: flex;
+      gap: 12px;
       margin-top: 16px;
+    }
+
+    .plain-btn,
+    .primary-btn {
       padding: 8px 20px;
       font-size: 0.75rem;
       font-weight: 700;
-      background: #2563eb;
-      color: #fff;
-      border: none;
       cursor: pointer;
     }
 
-    .save-btn:hover {
+    .plain-btn {
+      background: #fff;
+      color: #111;
+      border: 1px solid #e5e5e5;
+    }
+
+    .plain-btn:hover {
+      border-color: #111;
+    }
+
+    .primary-btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+    }
+
+    .primary-btn:hover {
       background: #1d4ed8;
     }
 
-    .save-btn:focus-visible {
+    .primary-btn:focus-visible {
       outline: 2px solid #2563eb;
       outline-offset: 2px;
     }
@@ -121,21 +215,49 @@
   </header>
 
   <main>
-    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-    <p class="section-title">基本経験値</p>
-    <form method="post" action="/settings">
-      {{range .Habits}}
-      <div class="habit-exp-item">
-        <label class="habit-exp-name" for="exp_{{.ID}}">{{.Name}}</label>
-        <input id="exp_{{.ID}}" class="habit-exp-input" type="number" name="exp_{{.ID}}" value="{{.ExpPerDone}}" min="1">
+    {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    <p class="section-title">習慣と基本経験値</p>
+    {{if .Habits}}
+    <form method="post" action="/settings" novalidate>
+      {{range $habit := .Habits}}
+      <div class="habit-row">
+        <input class="habit-name-input" type="text" name="name_{{.ID}}" value="{{.Name}}" aria-label="習慣名"{{if index $.NameErrors .ID}} aria-invalid="true" aria-describedby="name-error-{{.ID}}"{{end}}>
+        {{with index $.NameErrors .ID}}<p class="field-error name-error" id="name-error-{{$habit.ID}}">{{.}}</p>{{end}}
+        <input class="habit-exp-input" type="number" name="exp_{{.ID}}" value="{{if $.ExpInputs}}{{index $.ExpInputs .ID}}{{else}}{{.ExpPerDone}}{{end}}" min="1" aria-label="{{.Name}}の基本経験値"{{if index $.ExpErrors .ID}} aria-invalid="true" aria-describedby="exp-error-{{.ID}}"{{end}}>
+        {{with index $.ExpErrors .ID}}<p class="field-error exp-error" id="exp-error-{{$habit.ID}}">{{.}}</p>{{end}}
+        <button class="text-btn" type="submit" form="delete-{{.ID}}" onclick="return confirm('「{{$.SavedName .}}」を削除しますか？')">削除</button>
       </div>
       {{end}}
       <div class="total-row">
         <span>合計</span>
-        <span>合計: {{.TotalExp}}</span>
+        <div class="field total-field">
+          <span>合計: {{.TotalExp}}</span>
+          {{with .TotalError}}<p class="field-error">{{.}}</p>{{end}}
+        </div>
       </div>
-      <button class="save-btn" type="submit">保存</button>
+      <div class="actions">
+        <button class="primary-btn" type="submit">保存</button>
+        <button class="plain-btn" type="submit" form="distribute">均等に分配</button>
+      </div>
     </form>
+    {{else}}
+    <p class="empty">習慣がありません</p>
+    {{end}}
+
+    <p class="section-title">習慣を追加</p>
+    <form class="add-form" method="post" action="/habits" novalidate>
+      <div class="field name-field">
+        <input class="habit-name-input" type="text" name="name" value="{{.NewHabitName}}" aria-label="追加する習慣名" placeholder="習慣名"{{if .AddError}} aria-invalid="true" aria-describedby="add-error"{{end}}>
+        {{with .AddError}}<p class="field-error" id="add-error">{{.}}</p>{{end}}
+      </div>
+      <button class="primary-btn" type="submit">追加</button>
+    </form>
+
+    <form id="distribute" method="post" action="/settings/distribute"></form>
+    {{range .Habits}}
+    <form id="delete-{{.ID}}" method="post" action="/habits/{{.ID}}/delete"></form>
+    {{end}}
   </main>
 </body>
 </html>
