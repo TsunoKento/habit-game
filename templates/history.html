@@ -66,6 +66,7 @@
     .history-table {
       width: 100%;
       border-collapse: collapse;
+      table-layout: fixed;
     }
 
     .empty {
@@ -79,12 +80,22 @@
       text-align: left;
       padding: 12px 8px;
       border-bottom: 1px solid #e5e5e5;
+      overflow-wrap: anywhere;
+    }
+
+    .history-table th:first-child {
+      width: 96px;
     }
 
     .history-table td {
       font-size: 1rem;
       padding: 12px 8px;
       border-bottom: 1px solid #e5e5e5;
+    }
+
+    .history-table th:not(:first-child),
+    .history-table td:not(.date-cell) {
+      text-align: center;
     }
 
     .history-table td.date-cell {
