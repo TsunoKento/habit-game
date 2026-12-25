@@ -95,9 +95,9 @@ settings with the error, and any screen or state the branch changed. It is
 easiest to take them during step 2.
 
 ```bash
-mkdir -p "$SHOTS"
+rm -rf "$SHOTS" && mkdir -p "$SHOTS"   # once per run: old images could be mistaken for new
 p mousemove 0 0   # otherwise the button just clicked shows its hover color
-p screenshot --filename="$SHOTS/dashboard.png"
+p screenshot --full-page --filename="$SHOTS/dashboard.png"
 ```
 
 Open every image with the Read tool and compare it with:
@@ -130,7 +130,7 @@ running. Keep the screenshots: the report refers to them.
 
 ### 5. Report
 
-```
+```markdown
 ## 検証結果: {問題なし / 問題あり {n} 件 / 検証できず}
 
 ### 確認した項目
