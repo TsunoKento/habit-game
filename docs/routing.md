@@ -23,7 +23,7 @@
 - `POST /habits/:id/delete` で、すでに削除した習慣だったとき: `/settings?error=habit-deleted` にリダイレクトし、設定画面の上部にメッセージを表示する
 - `POST /settings` で、フォームの習慣（`exp_{id}`）が現在の習慣と食い違うとき（ほかの画面で追加・削除された後の古いフォーム）: 保存せず、`/settings?error=habits-changed` にリダイレクトする
 - 4つとも、処理中にほかの画面で習慣が追加・削除されたとき: 何も変更せず、`/settings?error=habits-changed` にリダイレクトする
-- `POST /habits/:id/delete` の `:id` が数値でないときや、`POST /habits`・`POST /settings` のフォームを読めないとき: HTTP 400 を返す
+- `POST /habits`・`POST /settings` のフォームを読めないとき: HTTP 400 を返す
 
 | notice | 完了メッセージ |
 |---|---|
@@ -36,6 +36,6 @@
 
 `POST /days/:date/habits/:id/done` は `/days/:date` にリダイレクトする。すでに削除した習慣だったときは `/days/:date?error=habit-deleted` にリダイレクトし、過去日画面にメッセージを表示する。
 
-この3つも、`:id` が数値でないときは HTTP 400 を返す。
+`:id` を含むパスは、`:id` が数値でないとき HTTP 400 を返す。
 
 ※ `:id`・`:date` は、実装（Go の標準 `net/http` の `ServeMux`）では `{id}`・`{date}` と書く。
