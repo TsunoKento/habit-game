@@ -86,3 +86,30 @@ p fill "input[name=exp_1]" 40
 
 At the end, check `p console` for errors and `docker logs "$NAME"` for failures
 that did not reach the screen.
+
+### 3. Look at the screens
+
+Take a screenshot of each screen in the state that shows the most: the
+dashboard with one habit done, the history, the settings after saving, the
+settings with the error, and any screen or state the branch changed. It is
+easiest to take them during step 2.
+
+```bash
+mkdir -p "$SHOTS"
+p mousemove 0 0   # otherwise the button just clicked shows its hover color
+p screenshot --filename="$SHOTS/dashboard.png"
+```
+
+Open every image with the Read tool and compare it with:
+
+- 「フロントエンドデザイン方針」 in `CLAUDE.md`: layout, colors, typography
+- 「画面要件」 in `docs/specification.md`: every item listed for the screen is
+  there
+
+Also look for what no rule spells out: misaligned columns, overlapping or cut
+off text, uneven spacing. When a color or size is hard to judge by eye, read
+the computed value:
+
+```bash
+p --raw eval "el => getComputedStyle(el).color" ".habit-name"
+```
