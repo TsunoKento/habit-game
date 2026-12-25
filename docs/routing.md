@@ -17,6 +17,8 @@
 | POST | `/settings/distribute` | 基本経験値の均等分配 |
 | GET | 上記以外のパス | 404 画面表示 |
 
+すべての POST は、別オリジンのページから送信されたとき（`Sec-Fetch-Site` / `Origin` ヘッダで判定）、何も変更せず HTTP 403 を返す。どちらのヘッダもないリクエスト（`curl` などブラウザ以外からの送信）は拒否しない。
+
 `POST /habits`・`POST /habits/:id/delete`・`POST /settings`・`POST /settings/distribute` は、成功すると完了メッセージの種類を付けて `/settings?notice={種類}` にリダイレクトする。失敗したときは次のとおり。
 
 - `POST /habits`・`POST /settings` の入力エラー（習慣名・基本経験値）: 入力した値を保持するためリダイレクトせず、設定画面をエラーメッセージ付きで表示する
