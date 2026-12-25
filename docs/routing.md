@@ -11,7 +11,7 @@
 | POST | `/habits/:id/undone` | 習慣の当日達成取り消し |
 | GET | `/days/:date` | 過去日画面表示（`:date` は `YYYY-MM-DD`。今日なら `/` にリダイレクト、未来日・存在しない日付は 404 画面） |
 | POST | `/days/:date/habits/:id/done` | 習慣の過去日達成記録（未来日・不正な日付は 400） |
-| GET | `/history` | 履歴表示 |
+| GET | `/history` | 履歴表示（表示する範囲は `range` で指定する） |
 | GET | `/settings` | 設定表示 |
 | POST | `/settings` | 設定の保存（習慣名・基本経験値） |
 | POST | `/settings/distribute` | 基本経験値の均等分配 |
@@ -35,5 +35,14 @@
 `POST /habits/:id/done`・`POST /habits/:id/undone` は `/` にリダイレクトする。すでに削除した習慣だったときは `/?error=habit-deleted` にリダイレクトし、ダッシュボードにメッセージを表示する。
 
 `POST /days/:date/habits/:id/done` は `/days/:date` にリダイレクトする。すでに削除した習慣だったときは `/days/:date?error=habit-deleted` にリダイレクトし、過去日画面にメッセージを表示する。
+
+`GET /history` は、クエリパラメータ `range` で表示する範囲を切り替える。
+
+| range | 表示する範囲 |
+|---|---|
+| `week` | 直近7日（今日を含む） |
+| `month` | 当月（1日から今日まで） |
+| `YYYY-MM`（先月から6か月前の月まで） | その月（1日から末日まで） |
+| 指定なし・上記以外（6か月前より古い月、未来の月、不正な値など） | 当月。エラーにはしない |
 
 ※ Go の標準 `net/http` を使う場合はルーティング実装に合わせてパス設計を調整する。
