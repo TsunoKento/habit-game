@@ -113,3 +113,17 @@ the computed value:
 ```bash
 p --raw eval "el => getComputedStyle(el).color" ".habit-name"
 ```
+
+### 4. Clean up
+
+Always do this, also when an earlier step failed or was cut short:
+
+```bash
+playwright-cli -s="$NAME" close
+docker rm -fv "$NAME"      # deletes the database volume too
+docker image rm "$NAME"
+```
+
+Name the session and container as above. `playwright-cli close-all` and
+`docker compose down` would also stop what the user or another worktree is
+running. Keep the screenshots: the report refers to them.
