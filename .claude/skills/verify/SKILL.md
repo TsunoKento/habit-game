@@ -49,3 +49,40 @@ habits. Docker picks a free port, so other worktrees are not affected.
 
 If the build fails or the last command does not print `200`, look at
 `docker logs "$NAME"`, then go to step 4 and report the failure.
+
+### 2. Operate the screens
+
+Open the browser at desktop width, the only target in the spec:
+
+```bash
+p open "$URL/" && p resize 1280 800
+```
+
+Go through the flows below. After each action, read the page with
+`p --raw snapshot` and compare it with the expected result.
+
+| Flow | Action | Expected |
+|---|---|---|
+| Done | On `/`, press 「達成する」 for one habit | Its button becomes 「取り消す」, its streak is 1日連続, and the total EXP rises by its base EXP |
+| History | Open `/history`, then 「直近7日」 | Today's row has ○ for that habit and - for the others |
+| Undo | On `/`, press 「取り消す」 | The button, the streak and the total EXP return to what they were |
+| Settings | On `/settings`, rename a habit, change the EXP values keeping the total at 100, and press 「保存」 | 「保存しました」 appears, and the new values are still there after reopening the page |
+| Settings error | Save with a total other than 100 | An error appears under the total, the typed values remain, and reopening the page shows the previously saved values |
+
+Then operate whatever the branch changed (`git diff origin/main...HEAD` and
+uncommitted changes), taking the expected result from `docs/specification.md`.
+If the branch changes the expected results in the table, the spec wins.
+
+Useful selectors:
+
+```bash
+p click "getByRole('listitem').filter({ hasText: '早起き' }).getByRole('button', { name: '達成する' })"
+p fill "input[name=exp_1]" 40
+```
+
+- 「削除」 opens a confirm dialog: answer it with `p dialog-accept`.
+- The initial habits are created today, so past days are blank in the history
+  and `/days/{past date}` shows 「習慣がありません」. That is correct.
+
+At the end, check `p console` for errors and `docker logs "$NAME"` for failures
+that did not reach the screen.
