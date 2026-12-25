@@ -1,15 +1,15 @@
 ---
-name: verify
+name: verify-screens
 description: >
   Verify habit-game in a real browser: start the app on a throwaway database,
   operate the screens with playwright-cli (done, undo, settings, history), and
   check screenshots against the design rules and the spec. Use after changing
   templates, CSS, handlers or anything else that affects what a screen shows,
-  when the user says "/verify", "画面を確認して", "動作確認して", or when /review
+  when the user says "/verify-screens", "画面を確認して", "動作確認して", or when /review
   asks for it.
 ---
 
-# Verify Skill
+# Verify Screens Skill
 
 Check in a real browser what `httptest` cannot see: whether the screens work
 when operated, and whether they look right. This skill only finds and reports
