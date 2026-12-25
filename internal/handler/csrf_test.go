@@ -91,3 +91,33 @@ func TestPost_RejectsCrossOriginRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestPost_AcceptsSameOriginAndNonBrowserRequests(t *testing.T) {
+	senders := []struct {
+		name    string
+		headers map[string]string
+	}{
+		{"同一オリジン", map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost:8080"}},
+		{"Sec-Fetch-Site を送らないブラウザの同一オリジン", map[string]string{"Origin": "http://localhost:8080"}},
+		{"どちらのヘッダも送らないクライアント", nil},
+	}
+	for _, route := range postRoutes {
+		for _, sender := range senders {
+			t.Run(route.path+" "+sender.name, func(t *testing.T) {
+				changes := 0
+
+				w := postFormWithHeaders(newChangeCountingHandler(&changes), route.path, route.form, sender.headers)
+
+				if w.Code != http.StatusSeeOther {
+					t.Errorf("expected status 303, got %d", w.Code)
+				}
+				if location := w.Header().Get("Location"); location != route.wantLocation {
+					t.Errorf("Location = %q, want %q", location, route.wantLocation)
+				}
+				if changes != 1 {
+					t.Errorf("data was changed %d times, want 1", changes)
+				}
+			})
+		}
+	}
+}
