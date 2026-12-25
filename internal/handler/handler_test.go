@@ -143,11 +143,7 @@ func newTestHandler(svc *mockHabitService) http.Handler {
 
 // postForm sends a form POST to h and returns the recorded response.
 func postForm(h http.Handler, path, form string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	return w
+	return postFormWithHeaders(h, path, form, nil)
 }
 
 func TestPostHabits_AddsHabitAndRedirectsToSettings(t *testing.T) {
