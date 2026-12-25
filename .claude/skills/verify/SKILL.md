@@ -127,3 +127,27 @@ docker image rm "$NAME"
 Name the session and container as above. `playwright-cli close-all` and
 `docker compose down` would also stop what the user or another worktree is
 running. Keep the screenshots: the report refers to them.
+
+### 5. Report
+
+```
+## 検証結果: {問題なし / 問題あり {n} 件 / 検証できず}
+
+### 確認した項目
+- {flow or screen}: {what was seen}
+
+### 見つかった問題
+- {screen}: {what happens} / 期待: {expected, and the rule or spec section}
+  - {このブランチによるもの / 以前からあるもの}
+  - スクリーンショット: {path}
+
+### 確認していない項目
+- {item}: {reason}
+```
+
+- List as checked only what was operated or seen in this run.
+- `git diff origin/main` on the file involved tells whether the branch caused a
+  problem. Report older problems too, but keep them apart, so that they do not
+  hold up the branch.
+- Always fill in the last section. Recording on a past day, for example, is not
+  covered by the flows above unless the branch changed it.
