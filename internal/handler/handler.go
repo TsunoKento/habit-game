@@ -497,10 +497,11 @@ func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := model.DayData{
-		Date:    formatDate(date),
-		DateKey: date.Format(time.DateOnly),
-		Habits:  cards,
-		Error:   dayErrors[r.URL.Query().Get("error")],
+		Date:     formatDate(date),
+		DateKey:  date.Format(time.DateOnly),
+		MonthKey: date.Format(service.MonthLayout),
+		Habits:   cards,
+		Error:    dayErrors[r.URL.Query().Get("error")],
 	}
 	render(w, h.dayTmpl, data)
 }

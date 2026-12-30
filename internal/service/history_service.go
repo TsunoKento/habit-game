@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	monthLayout = "2006-01"
+	// MonthLayout is the format of the month that BuildHistory takes.
+	MonthLayout = "2006-01"
 	// historyPastMonths is how many months before the current one can be shown.
 	historyPastMonths = 6
 )
@@ -47,10 +48,10 @@ func (s *HistoryService) BuildHistory(ctx context.Context, month string) (*model
 	today := s.now().In(JST)
 	months := selectableMonths(today)
 	if !slices.Contains(months, month) {
-		month = today.Format(monthLayout)
+		month = today.Format(MonthLayout)
 	}
 
-	from, err := time.ParseInLocation(monthLayout, month, JST)
+	from, err := time.ParseInLocation(MonthLayout, month, JST)
 	if err != nil {
 		return nil, fmt.Errorf("parse month: %w", err)
 	}
@@ -104,7 +105,7 @@ func selectableMonths(today time.Time) []string {
 		// Counting back from today itself would skip short months: February 31
 		// normalizes to March.
 		first := time.Date(today.Year(), today.Month()-time.Month(i), 1, 0, 0, 0, 0, JST)
-		months = append(months, first.Format(monthLayout))
+		months = append(months, first.Format(MonthLayout))
 	}
 	return months
 }

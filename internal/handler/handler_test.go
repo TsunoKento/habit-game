@@ -1567,7 +1567,7 @@ func TestGetDay_RendersPastDayPage(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Code)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"過去の記録", "2026年03月20日(金)", `href="/history"`, "早起き", "英語学習"} {
+	for _, want := range []string{"過去の記録", "2026年03月20日(金)", `href="/history?month=2026-03"`, "早起き", "英語学習"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body does not contain %q", want)
 		}
