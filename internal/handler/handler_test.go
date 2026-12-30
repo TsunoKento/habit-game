@@ -1328,26 +1328,12 @@ func TestGetHistory_LinksToEachMonthInOrder(t *testing.T) {
 		},
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/history?month=2026-03", nil)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", w.Code)
-	}
-	body := w.Body.String()
-	pos := 0
-	for _, want := range []string{
+	body := getBody(t, h, "/history?month=2026-03")
+	assertInOrder(t, body,
 		`<a href="/history?month=2026-02">2026-02</a>`,
 		`<a href="/history?month=2026-03" class="active">2026-03</a>`,
 		`<a href="/history?month=2026-04">2026-04</a>`,
-	} {
-		i := strings.Index(body[pos:], want)
-		if i < 0 {
-			t.Fatalf("body does not contain %q after the previous month: %s", want, body)
-		}
-		pos += i + len(want)
-	}
+	)
 	if strings.Contains(body, "直近7日") {
 		t.Error("body still offers 直近7日")
 	}

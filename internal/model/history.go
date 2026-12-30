@@ -9,10 +9,10 @@ type HistoryRow struct {
 }
 
 type HistoryData struct {
+	Habits []Habit
+	Rows   []HistoryRow
 	// Months lists the selectable months (YYYY-MM), oldest first.
 	Months []string
 	// SelectedMonth is the month shown in Rows (YYYY-MM).
-	Habits        []Habit
-	Rows          []HistoryRow
 	SelectedMonth string
 }
