@@ -53,7 +53,7 @@ habit-game/
 1. `/issue` — issue を作成し、worktree・ブランチ・`.env` を用意して、セッションを worktree に切り替える。作成済みの issue（次の sub-issue など）は `/issue {N}` で worktree だけを用意する
 2. 仕様の確認 — 仕様が変わる場合は、実装の前に docs だけを更新してコミットし、`/pr {N} --draft` でドラフト PR を作る。ユーザーが PR で docs を確認して OK を出したら、残りの達成基準を `/implement` で進める
 3. `/implement {N}` — 達成基準を振る舞いに分解し、TDD で1つずつ実装する。サイクルの間では止まらず、達成基準を1つ満たすごとにコミットする
-4. `/review {N}` — ブランチ全体を `/code-review` と `/simplify` で修正し、画面に影響する変更があれば `/verify-screens` で実際の画面を確認したうえで、達成基準を確認して issue にチェックを付ける
+4. `/review {N}` — ブランチ全体を `/code-review` と `/simplify` で修正し、変えた動作を docs 全体と照合したうえで、画面に影響する変更があれば `/verify-screens` で実際の画面を確認し、達成基準を確認して issue にチェックを付ける
 5. `/commit` — `/review` での修正を Conventional Commits 形式でコミットする
 6. `/pr {N}` — push して、ドラフト PR を Ready for review にする（ドラフト PR がなければ `Closes #{N}` を付けて PR を作成する）
 7. `/coderabbit` — CodeRabbit の指摘に対応する（修正は1件ずつ個別にコミット）
@@ -126,6 +126,7 @@ docker compose --profile dev down
 
 ### ドキュメント編集
 
+- 1つのルールは1か所にだけ書き、ほかの箇所からは参照する（例: 計算手順は `docs/calculation.md` に書き、仕様書からは参照する）
 - Markdown のセクション番号を含むファイルを編集した場合、番号の連番が崩れていないか必ず確認する
 - セクションの追加・削除・並べ替えを行った際は、後続セクションの番号も合わせて振り直す
 - 見出しのレベルは番号の深さに合わせる（`8.` は `##`、`8.1` は `###`、その下の番号なしの見出しは `####`）
