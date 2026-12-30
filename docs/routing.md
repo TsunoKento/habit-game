@@ -17,13 +17,15 @@
 | POST | `/settings/distribute` | 基本経験値の均等分配 |
 | GET | 上記以外のパス | 404 画面表示 |
 
+すべての POST は、別オリジンのページから送信されたとき（`Sec-Fetch-Site` / `Origin` ヘッダで判定）、何も変更せず HTTP 403 を返す。どちらのヘッダもないリクエスト（`curl` などブラウザ以外からの送信）は拒否しない。
+
 `POST /habits`・`POST /habits/:id/delete`・`POST /settings`・`POST /settings/distribute` は、成功すると完了メッセージの種類を付けて `/settings?notice={種類}` にリダイレクトする。失敗したときは次のとおり。
 
 - `POST /habits`・`POST /settings` の入力エラー（習慣名・基本経験値）: 入力した値を保持するためリダイレクトせず、設定画面をエラーメッセージ付きで表示する
 - `POST /habits/:id/delete` で、すでに削除した習慣だったとき: `/settings?error=habit-deleted` にリダイレクトし、設定画面の上部にメッセージを表示する
 - `POST /settings` で、フォームの習慣（`exp_{id}`）が現在の習慣と食い違うとき（ほかの画面で追加・削除された後の古いフォーム）: 保存せず、`/settings?error=habits-changed` にリダイレクトする
 - 4つとも、処理中にほかの画面で習慣が追加・削除されたとき: 何も変更せず、`/settings?error=habits-changed` にリダイレクトする
-- `POST /habits/:id/delete` の `:id` が数値でないときや、フォームを読めないとき: HTTP 400 を返す
+- `POST /habits`・`POST /settings` のフォームを読めないとき: HTTP 400 を返す
 
 | notice | 完了メッセージ |
 |---|---|
@@ -44,4 +46,6 @@
 | `YYYY-MM`（先月から6か月前の月まで） | その月（1日から末日まで） |
 | 指定なし・上記以外（6か月前より古い月、未来の月、不正な値など） | 当月。エラーにはしない |
 
-※ Go の標準 `net/http` を使う場合はルーティング実装に合わせてパス設計を調整する。
+`:id` を含むパスは、`:id` が数値でないとき HTTP 400 を返す。
+
+※ `:id`・`:date` は、実装（Go の標準 `net/http` の `ServeMux`）では `{id}`・`{date}` と書く。

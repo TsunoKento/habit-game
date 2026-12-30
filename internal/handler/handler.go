@@ -90,7 +90,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /habits/{id}/delete", h.handleDeleteHabit)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)
 	mux.HandleFunc("POST /habits/{id}/undone", h.handleHabitUndone)
-	return mux
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 // settingsNotices maps the notice query parameter that a successful settings
