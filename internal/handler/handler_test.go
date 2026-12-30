@@ -941,11 +941,20 @@ func TestGetDashboard_ShowsDoneStateFromService(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Result().StatusCode)
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, "取り消す") {
-		t.Errorf("body does not contain '取り消す': %s", body)
+	if !strings.Contains(body, `class="habit-name done">早起き`) {
+		t.Errorf("done habit should be grayed out: %s", body)
 	}
-	if !strings.Contains(body, "達成する") {
-		t.Errorf("body does not contain '達成する': %s", body)
+	if !strings.Contains(body, `class="done-label">達成済み`) {
+		t.Errorf("done habit should be labeled 達成済み: %s", body)
+	}
+	if strings.Contains(body, "取り消す") || strings.Contains(body, "/habits/1/") {
+		t.Errorf("done habit should not offer any action: %s", body)
+	}
+	if !strings.Contains(body, `action="/habits/2/done"`) {
+		t.Errorf("body does not contain done form for undone habit 2: %s", body)
+	}
+	if got := strings.Count(body, "達成する"); got != 1 {
+		t.Errorf("body should contain exactly one 達成する button, got %d", got)
 	}
 }
 
