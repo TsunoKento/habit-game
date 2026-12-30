@@ -17,6 +17,7 @@
 | POST | `/settings/distribute` | 基本経験値の均等分配 |
 | GET | `/achievements` | 実績画面表示 |
 | POST | `/achievements` | 実績の追加 |
+| POST | `/achievements/:id/reward` | 報酬の変更 |
 | POST | `/achievements/:id/delete` | 実績の削除 |
 | GET | 上記以外のパス | 404 画面表示 |
 
@@ -43,11 +44,12 @@
 
 `POST /habits/:id/done`・`POST /days/:date/habits/:id/done` で実績を達成したときは、リダイレクト先に `?achieved={実績の id}` を付け（複数ならカンマ区切り。例: `/?achieved=3,5`）、その画面に達成した実績を表示する。存在しない id・未達成の実績の id・数値でない値は無視する。
 
-`POST /achievements`・`POST /achievements/:id/delete` は、成功すると `/achievements?notice=added`・`/achievements?notice=deleted` にリダイレクトする（完了メッセージは上の表と同じ）。失敗したときは次のとおり。
+`POST /achievements`・`POST /achievements/:id/reward`・`POST /achievements/:id/delete` は、成功すると `/achievements?notice=added`・`/achievements?notice=saved`・`/achievements?notice=deleted` にリダイレクトする（完了メッセージは上の表と同じ）。失敗したときは次のとおり。
 
-- `POST /achievements` の入力エラー: 入力した値を保持するためリダイレクトせず、実績画面をエラーメッセージ付きで表示する
-- `POST /achievements` のフォームを読めないとき: HTTP 400 を返す
-- `POST /achievements/:id/delete` で、すでに削除した実績だったとき: `/achievements?error=achievement-deleted` にリダイレクトし、実績画面の上部にメッセージを表示する
+- `POST /achievements`・`POST /achievements/:id/reward` の入力エラー: 入力した値を保持するためリダイレクトせず、実績画面をエラーメッセージ付きで表示する
+- `POST /achievements`・`POST /achievements/:id/reward` のフォームを読めないとき: HTTP 400 を返す
+- `POST /achievements/:id/reward`・`POST /achievements/:id/delete` で、すでに削除した実績だったとき: `/achievements?error=achievement-deleted` にリダイレクトし、実績画面の上部にメッセージを表示する
+- `POST /achievements/:id/reward` で、すでに達成した実績だったとき: 報酬を変えずに `/achievements?error=achievement-achieved` にリダイレクトし、実績画面の上部にメッセージを表示する
 
 `:id` を含むパスは、`:id` が数値でないとき HTTP 400 を返す。
 
