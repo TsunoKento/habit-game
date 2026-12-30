@@ -69,7 +69,7 @@ for errors at the same time: it is cleared each time a page loads. The 404 for
 | Flow | Action | Expected |
 |---|---|---|
 | Done | On `/`, press 「達成する」 for one habit | Its button becomes 「取り消す」, its streak is 1日連続, and the total EXP rises by its base EXP |
-| History | Open `/history`, then 「直近7日」 | Today's row has ○ for that habit and - for the others |
+| History | Open `/history`, then the link of last month | At first the current month is bold and today's row has ○ for that habit and - for the others. Then last month is bold and its rows run from its last day to its 1st |
 | Undo | On `/`, press 「取り消す」 | The button, the streak and the total EXP return to what they were |
 | Settings | On `/settings`, rename a habit, change the EXP values keeping the total at 100, and press 「保存」 | 「保存しました」 appears, and the new values are still there after reopening the page |
 | Settings error | Save with a total other than 100 | An error appears under the total, the typed values remain, and reopening the page shows the previously saved values |

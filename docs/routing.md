@@ -11,7 +11,7 @@
 | POST | `/habits/:id/undone` | 習慣の当日達成取り消し |
 | GET | `/days/:date` | 過去日画面表示（`:date` は `YYYY-MM-DD`。今日なら `/` にリダイレクト、未来日・存在しない日付は 404 画面） |
 | POST | `/days/:date/habits/:id/done` | 習慣の過去日達成記録（未来日・不正な日付は 400） |
-| GET | `/history` | 履歴表示（`?range=week` で直近7日、`?range=month` で当月。指定なしやそれ以外の値は当月） |
+| GET | `/history` | 履歴表示（表示する月は `month` で指定する） |
 | GET | `/settings` | 設定表示 |
 | POST | `/settings` | 設定の保存（習慣名・基本経験値） |
 | POST | `/settings/distribute` | 基本経験値の均等分配 |
@@ -41,6 +41,8 @@
 `POST /habits/:id/done`・`POST /habits/:id/undone` は `/` にリダイレクトする。すでに削除した習慣だったときは `/?error=habit-deleted` にリダイレクトし、ダッシュボードにメッセージを表示する。
 
 `POST /days/:date/habits/:id/done` は `/days/:date` にリダイレクトする。すでに削除した習慣だったときは `/days/:date?error=habit-deleted` にリダイレクトし、過去日画面にメッセージを表示する。
+
+`GET /history` は、クエリパラメータ `month`（`YYYY-MM`。例: `/history?month=2026-02`）で表示する月を切り替える。指定できるのは6か月前の月から当月までで、指定なしや範囲外・不正な値の扱いは `docs/specification.md` の 8.6 を参照。
 
 `POST /habits/:id/done`・`POST /days/:date/habits/:id/done` で実績を達成したときは、リダイレクト先に `?achieved={実績の id}` を付け（複数ならカンマ区切り。例: `/?achieved=3,5`）、その画面に達成した実績を表示する。存在しない id・未達成の実績の id・数値でない値は無視する。
 
