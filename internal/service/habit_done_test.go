@@ -15,7 +15,6 @@ type dailyRecordRepositoryMock struct {
 	findDoneHabitIDsByDateFn func(ctx context.Context, date string) (map[int64]bool, error)
 	findDatesByHabitIDFn     func(ctx context.Context, habitID int64) ([]string, error)
 	createFn                 func(ctx context.Context, habitID int64, date string) error
-	deleteFn                 func(ctx context.Context, habitID int64, date string) error
 }
 
 func (m *dailyRecordRepositoryMock) FindDatesByHabitID(ctx context.Context, habitID int64) ([]string, error) {
@@ -35,13 +34,6 @@ func (m *dailyRecordRepositoryMock) FindDoneHabitIDsByDate(ctx context.Context, 
 func (m *dailyRecordRepositoryMock) Create(ctx context.Context, habitID int64, date string) error {
 	if m.createFn != nil {
 		return m.createFn(ctx, habitID, date)
-	}
-	return nil
-}
-
-func (m *dailyRecordRepositoryMock) DeleteByHabitAndDate(ctx context.Context, habitID int64, date string) error {
-	if m.deleteFn != nil {
-		return m.deleteFn(ctx, habitID, date)
 	}
 	return nil
 }
@@ -234,64 +226,17 @@ func TestHabitDoneService_IsToday(t *testing.T) {
 	}
 }
 
-func TestHabitDoneService_MarkUndoneDeletesRecord(t *testing.T) {
-	tokyoNow := time.Date(2026, 3, 26, 8, 30, 0, 0, time.FixedZone("JST", 9*60*60))
-
-	var gotHabitID int64
-	var gotDate string
-	repo := &dailyRecordRepositoryMock{
-		deleteFn: func(ctx context.Context, habitID int64, date string) error {
-			gotHabitID = habitID
-			gotDate = date
-			return nil
-		},
-	}
-
-	svc := service.NewHabitDone(repo, func() time.Time { return tokyoNow })
-
-	if err := svc.MarkUndone(context.Background(), 2); err != nil {
-		t.Fatalf("MarkUndone: %v", err)
-	}
-	if gotHabitID != 2 {
-		t.Fatalf("DeleteByHabitAndDate habitID = %d, want 2", gotHabitID)
-	}
-	if gotDate != "2026-03-26" {
-		t.Fatalf("DeleteByHabitAndDate date = %q, want 2026-03-26", gotDate)
-	}
-}
-
-func TestHabitDoneService_MarkUndoneReturnsRepositoryError(t *testing.T) {
-	wantErr := errors.New("delete boom")
-	repo := &dailyRecordRepositoryMock{
-		deleteFn: func(ctx context.Context, habitID int64, date string) error {
-			return wantErr
-		},
-	}
-
-	svc := service.NewHabitDone(repo, func() time.Time {
-		return time.Date(2026, 3, 26, 9, 0, 0, 0, time.UTC)
-	})
-
-	err := svc.MarkUndone(context.Background(), 1)
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("MarkUndone error = %v, want wrapped %v", err, wantErr)
-	}
-}
-
 func TestHabitDoneService_ReportsDeletedHabitAsNotFound(t *testing.T) {
 	notFound := func(context.Context, int64, string) error {
 		return fmt.Errorf("habit 2: %w", repository.ErrHabitNotFound)
 	}
-	repo := &dailyRecordRepositoryMock{createFn: notFound, deleteFn: notFound}
+	repo := &dailyRecordRepositoryMock{createFn: notFound}
 	svc := service.NewHabitDone(repo, func() time.Time {
 		return time.Date(2026, 3, 26, 9, 0, 0, 0, time.UTC)
 	})
 
 	if err := svc.MarkDone(context.Background(), 2); !errors.Is(err, service.ErrHabitNotFound) {
 		t.Errorf("MarkDone error = %v, want ErrHabitNotFound", err)
-	}
-	if err := svc.MarkUndone(context.Background(), 2); !errors.Is(err, service.ErrHabitNotFound) {
-		t.Errorf("MarkUndone error = %v, want ErrHabitNotFound", err)
 	}
 }
 

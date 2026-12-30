@@ -98,18 +98,6 @@ func (r *DailyRecord) FindByDateRange(ctx context.Context, from, to string) (map
 	return result, nil
 }
 
-func (r *DailyRecord) DeleteByHabitAndDate(ctx context.Context, habitID int64, date string) error {
-	result, err := r.db.ExecContext(ctx, `
-		DELETE FROM daily_records
-		WHERE habit_id = ? AND date = ?
-		  AND EXISTS(SELECT 1 FROM habits WHERE id = ? AND deleted_at IS NULL)
-	`, habitID, date, habitID)
-	if err != nil {
-		return fmt.Errorf("delete daily_records: %w", err)
-	}
-	return r.requireHabitActiveIfUnaffected(ctx, result, habitID)
-}
-
 func (r *DailyRecord) Create(ctx context.Context, habitID int64, date string) error {
 	result, err := r.db.ExecContext(ctx, `
 		INSERT OR IGNORE INTO daily_records (habit_id, date, exp_earned)

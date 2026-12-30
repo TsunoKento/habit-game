@@ -39,7 +39,6 @@ type HistoryService interface {
 type HabitDoneService interface {
 	MarkDone(ctx context.Context, habitID int64) error
 	MarkDoneOn(ctx context.Context, habitID int64, date time.Time) error
-	MarkUndone(ctx context.Context, habitID int64) error
 	DoneHabitIDs(ctx context.Context) (map[int64]bool, error)
 	DoneHabitIDsOn(ctx context.Context, date time.Time) (map[int64]bool, error)
 	IsToday(date time.Time) bool
@@ -89,7 +88,6 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /habits", h.handleAddHabit)
 	mux.HandleFunc("POST /habits/{id}/delete", h.handleDeleteHabit)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)
-	mux.HandleFunc("POST /habits/{id}/undone", h.handleHabitUndone)
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
@@ -365,7 +363,7 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	render(w, h.tmpl, data)
 }
 
-// dashboardErrors maps the error query parameter that done/undone redirect
+// dashboardErrors maps the error query parameter that done redirects
 // with to the message shown above the habit list.
 var dashboardErrors = map[string]string{
 	"habit-deleted": "この習慣は削除されたため、達成・取り消しできません",
@@ -377,7 +375,7 @@ var dayErrors = map[string]string{
 	"habit-deleted": "この習慣は削除されたため、達成できません",
 }
 
-// redirectAfterDoneChange redirects back to page after done/undone. A habit
+// redirectAfterDoneChange redirects back to page after done. A habit
 // deleted since the page was opened is reported on that page instead of as
 // an error page.
 func redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action, page string) {
@@ -413,16 +411,6 @@ func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
 
 	err := h.habitDoneService.MarkDone(r.Context(), habitID)
 	redirectAfterDoneChange(w, r, err, "record habit completion", "/")
-}
-
-func (h *Handler) handleHabitUndone(w http.ResponseWriter, r *http.Request) {
-	habitID, ok := parseHabitID(w, r)
-	if !ok {
-		return
-	}
-
-	err := h.habitDoneService.MarkUndone(r.Context(), habitID)
-	redirectAfterDoneChange(w, r, err, "cancel habit completion", "/")
 }
 
 // render はテンプレートを 200 で書き出す。
