@@ -208,6 +208,41 @@ func TestHistoryService_BuildHistory_MarksDaysBeforeHabitWasAdded(t *testing.T) 
 	}
 }
 
+func TestHistoryService_BuildHistory_MarksDaysBeforeHabitWasAddedInPastMonth(t *testing.T) {
+	svc := service.NewHistoryService(
+		&stubHabitFinder{habits: []model.Habit{
+			{ID: 1, Name: "読書", CreatedAt: time.Date(2026, time.January, 30, 0, 0, 0, 0, time.UTC)},
+		}},
+		&stubDateRangeFinder{},
+		fixedNow(2026, time.March, 12),
+	)
+
+	// 追加した月は、追加日より前だけが空欄になる
+	added, err := svc.BuildHistory(context.Background(), "2026-01")
+	if err != nil {
+		t.Fatalf("BuildHistory: %v", err)
+	}
+	for _, row := range added.Rows {
+		if want := row.Date < "2026-01-30"; row.BeforeAdded[1] != want {
+			t.Errorf("%s: BeforeAdded[1] = %v, want %v", row.Date, row.BeforeAdded[1], want)
+		}
+	}
+
+	// 追加した月より前の月は、すべて空欄になる
+	before, err := svc.BuildHistory(context.Background(), "2025-12")
+	if err != nil {
+		t.Fatalf("BuildHistory: %v", err)
+	}
+	if len(before.Rows) != 31 {
+		t.Fatalf("expected 31 rows, got %d", len(before.Rows))
+	}
+	for _, row := range before.Rows {
+		if !row.BeforeAdded[1] {
+			t.Errorf("%s: BeforeAdded[1] = false, want true", row.Date)
+		}
+	}
+}
+
 func TestHistoryService_BuildHistory_FallsBackToCurrentMonth(t *testing.T) {
 	tests := []struct {
 		name  string
