@@ -974,7 +974,7 @@ func TestGetDashboard_ShowsErrorAboveHabitList(t *testing.T) {
 		query   string
 		wantMsg string
 	}{
-		{"?error=habit-deleted", "この習慣は削除されたため、達成・取り消しできません"},
+		{"?error=habit-deleted", "この習慣は削除されたため、達成できません"},
 		{"?error=<script>", ""},
 		{"", ""},
 	}

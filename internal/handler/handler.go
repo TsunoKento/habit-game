@@ -358,20 +358,15 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		TotalLevel: expResult.Level,
 		TotalExp:   expResult.TotalExp,
 		Habits:     cards,
-		Error:      dashboardErrors[r.URL.Query().Get("error")],
+		Error:      doneErrors[r.URL.Query().Get("error")],
 	}
 	render(w, h.tmpl, data)
 }
 
-// dashboardErrors maps the error query parameter that done redirects
-// with to the message shown above the habit list.
-var dashboardErrors = map[string]string{
-	"habit-deleted": "この習慣は削除されたため、達成・取り消しできません",
-}
-
-// dayErrors maps the error query parameter of /days/{date} to the message
-// shown above the habit list.
-var dayErrors = map[string]string{
+// doneErrors maps the error query parameter that recording a completion
+// redirects with to the message shown above the habit list, on both the
+// dashboard and the past day page.
+var doneErrors = map[string]string{
 	"habit-deleted": "この習慣は削除されたため、達成できません",
 }
 
@@ -489,7 +484,7 @@ func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 		DateKey:  date.Format(time.DateOnly),
 		MonthKey: date.Format(service.MonthLayout),
 		Habits:   cards,
-		Error:    dayErrors[r.URL.Query().Get("error")],
+		Error:    doneErrors[r.URL.Query().Get("error")],
 	}
 	render(w, h.dayTmpl, data)
 }
