@@ -33,7 +33,7 @@ type ExpService interface {
 }
 
 type HistoryService interface {
-	BuildHistory(ctx context.Context, rangeType string) (*model.HistoryData, error)
+	BuildHistory(ctx context.Context, month string) (*model.HistoryData, error)
 }
 
 type HabitDoneService interface {
@@ -393,9 +393,9 @@ func redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, 
 }
 
 func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
-	rangeType := r.URL.Query().Get("range")
+	month := r.URL.Query().Get("month")
 
-	data, err := h.historyService.BuildHistory(r.Context(), rangeType)
+	data, err := h.historyService.BuildHistory(r.Context(), month)
 	if err != nil {
 		log.Printf("build history error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)

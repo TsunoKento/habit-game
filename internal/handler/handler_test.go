@@ -1072,14 +1072,14 @@ func TestPostHabitUndone_ReturnsBadRequestForInvalidID(t *testing.T) {
 }
 
 type historyServiceStub struct {
-	buildHistoryFn func(ctx context.Context, rangeType string) (*model.HistoryData, error)
+	buildHistoryFn func(ctx context.Context, month string) (*model.HistoryData, error)
 }
 
-func (s historyServiceStub) BuildHistory(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+func (s historyServiceStub) BuildHistory(ctx context.Context, month string) (*model.HistoryData, error) {
 	if s.buildHistoryFn != nil {
-		return s.buildHistoryFn(ctx, rangeType)
+		return s.buildHistoryFn(ctx, month)
 	}
-	return &model.HistoryData{CurrentRange: "month"}, nil
+	return &model.HistoryData{SelectedMonth: "2026-04"}, nil
 }
 
 func TestGetHistory_RendersHistoryPage(t *testing.T) {
@@ -1089,14 +1089,14 @@ func TestGetHistory_RendersHistoryPage(t *testing.T) {
 	))
 	svc := &mockHabitService{}
 	historySvc := historyServiceStub{
-		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+		buildHistoryFn: func(ctx context.Context, month string) (*model.HistoryData, error) {
 			return &model.HistoryData{
 				Habits: []model.Habit{{ID: 1, Name: "早起き"}},
 				Rows: []model.HistoryRow{
 					{Date: "2026-04-12", DoneByHabit: map[int64]bool{1: true}},
 					{Date: "2026-04-11", DoneByHabit: map[int64]bool{}},
 				},
-				CurrentRange: "month",
+				SelectedMonth: "2026-04",
 			}, nil
 		},
 	}
@@ -1151,7 +1151,7 @@ func TestGetHistory_RendersActualTemplate(t *testing.T) {
 	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
 	historyTmpl := template.Must(template.ParseFS(templates.FS, "history.html"))
 	historySvc := historyServiceStub{
-		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+		buildHistoryFn: func(ctx context.Context, month string) (*model.HistoryData, error) {
 			return &model.HistoryData{
 				Habits: []model.Habit{
 					{ID: 1, Name: "早起き"},
@@ -1161,7 +1161,7 @@ func TestGetHistory_RendersActualTemplate(t *testing.T) {
 					{Date: "2026-04-12", DoneByHabit: map[int64]bool{1: true}},
 					{Date: "2026-04-11", DoneByHabit: map[int64]bool{1: true, 2: true}},
 				},
-				CurrentRange: "month",
+				SelectedMonth: "2026-04",
 			}, nil
 		},
 	}
@@ -1195,13 +1195,6 @@ func TestGetHistory_RendersActualTemplate(t *testing.T) {
 	if !strings.Contains(body, "-") {
 		t.Errorf("body does not contain '-'")
 	}
-	// 切り替えリンク
-	if !strings.Contains(body, "range=week") {
-		t.Errorf("body does not contain link to week range")
-	}
-	if !strings.Contains(body, "range=month") {
-		t.Errorf("body does not contain link to month range")
-	}
 	// ダッシュボードへの戻りリンク
 	if !strings.Contains(body, "href=\"/\"") {
 		t.Errorf("body does not contain link to dashboard")
@@ -1212,9 +1205,9 @@ func TestGetHistory_ShowsEmptyStateWhenThereAreNoHabits(t *testing.T) {
 	historySvc := historyServiceStub{
 		buildHistoryFn: func(context.Context, string) (*model.HistoryData, error) {
 			return &model.HistoryData{
-				Habits:       []model.Habit{},
-				Rows:         []model.HistoryRow{{Date: "2026-04-11"}},
-				CurrentRange: "month",
+				Habits:        []model.Habit{},
+				Rows:          []model.HistoryRow{{Date: "2026-04-11"}},
+				SelectedMonth: "2026-04",
 			}, nil
 		},
 	}
@@ -1249,7 +1242,7 @@ func TestGetDashboard_ShowsEmptyStateWhenThereAreNoHabits(t *testing.T) {
 
 func TestGetHistory_ShowsBlankCellBeforeHabitWasAdded(t *testing.T) {
 	historySvc := historyServiceStub{
-		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+		buildHistoryFn: func(ctx context.Context, month string) (*model.HistoryData, error) {
 			return &model.HistoryData{
 				Habits: []model.Habit{
 					{ID: 1, Name: "早起き"},
@@ -1258,7 +1251,7 @@ func TestGetHistory_ShowsBlankCellBeforeHabitWasAdded(t *testing.T) {
 				Rows: []model.HistoryRow{
 					{Date: "2026-04-11", BeforeAdded: map[int64]bool{2: true}},
 				},
-				CurrentRange: "month",
+				SelectedMonth: "2026-04",
 			}, nil
 		},
 	}
@@ -1291,14 +1284,14 @@ func TestGetHistory_ShowsBlankCellBeforeHabitWasAdded(t *testing.T) {
 func TestGetHistory_DateLinksToDayPage(t *testing.T) {
 	historyTmpl := template.Must(template.ParseFS(templates.FS, "history.html"))
 	historySvc := historyServiceStub{
-		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+		buildHistoryFn: func(ctx context.Context, month string) (*model.HistoryData, error) {
 			return &model.HistoryData{
 				Habits: []model.Habit{{ID: 1, Name: "早起き"}},
 				Rows: []model.HistoryRow{
 					{Date: "2026-04-12", DoneByHabit: map[int64]bool{}},
 					{Date: "2026-04-11", DoneByHabit: map[int64]bool{1: true}},
 				},
-				CurrentRange: "month",
+				SelectedMonth: "2026-04",
 			}, nil
 		},
 	}
@@ -1322,16 +1315,54 @@ func TestGetHistory_DateLinksToDayPage(t *testing.T) {
 	}
 }
 
-func TestGetHistory_WeekRange(t *testing.T) {
+func TestGetHistory_LinksToEachMonthInOrder(t *testing.T) {
+	h := handler.New(handler.Deps{
+		HistoryTmpl: template.Must(template.ParseFS(templates.FS, "history.html")),
+		HistoryService: historyServiceStub{
+			buildHistoryFn: func(context.Context, string) (*model.HistoryData, error) {
+				return &model.HistoryData{
+					Months:        []string{"2026-02", "2026-03", "2026-04"},
+					SelectedMonth: "2026-03",
+				}, nil
+			},
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/history?month=2026-03", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	pos := 0
+	for _, want := range []string{
+		`<a href="/history?month=2026-02">2026-02</a>`,
+		`<a href="/history?month=2026-03" class="active">2026-03</a>`,
+		`<a href="/history?month=2026-04">2026-04</a>`,
+	} {
+		i := strings.Index(body[pos:], want)
+		if i < 0 {
+			t.Fatalf("body does not contain %q after the previous month: %s", want, body)
+		}
+		pos += i + len(want)
+	}
+	if strings.Contains(body, "直近7日") {
+		t.Error("body still offers 直近7日")
+	}
+}
+
+func TestGetHistory_PassesMonthToService(t *testing.T) {
 	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
 	historyTmpl := template.Must(template.New("history").Parse(
-		`range={{.CurrentRange}}`,
+		`month={{.SelectedMonth}}`,
 	))
-	var gotRange string
+	var gotMonth string
 	historySvc := historyServiceStub{
-		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
-			gotRange = rangeType
-			return &model.HistoryData{CurrentRange: rangeType}, nil
+		buildHistoryFn: func(ctx context.Context, month string) (*model.HistoryData, error) {
+			gotMonth = month
+			return &model.HistoryData{SelectedMonth: month}, nil
 		},
 	}
 	h := handler.New(handler.Deps{
@@ -1342,18 +1373,18 @@ func TestGetHistory_WeekRange(t *testing.T) {
 		HistoryService: historySvc,
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/history?range=week", nil)
+	req := httptest.NewRequest(http.MethodGet, "/history?month=2026-02", nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", w.Code)
 	}
-	if gotRange != "week" {
-		t.Errorf("service received range = %q, want %q", gotRange, "week")
+	if gotMonth != "2026-02" {
+		t.Errorf("service received month = %q, want %q", gotMonth, "2026-02")
 	}
-	if !strings.Contains(w.Body.String(), "range=week") {
-		t.Errorf("body does not contain 'range=week': %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), "month=2026-02") {
+		t.Errorf("body does not contain 'month=2026-02': %s", w.Body.String())
 	}
 }
 
@@ -1361,7 +1392,7 @@ func TestGetHistory_Returns500WhenServiceFails(t *testing.T) {
 	indexTmpl := template.Must(template.ParseFS(templates.FS, "index.html"))
 	historyTmpl := template.Must(template.New("history").Parse(`ok`))
 	historySvc := historyServiceStub{
-		buildHistoryFn: func(ctx context.Context, rangeType string) (*model.HistoryData, error) {
+		buildHistoryFn: func(ctx context.Context, month string) (*model.HistoryData, error) {
 			return nil, errors.New("db down")
 		},
 	}

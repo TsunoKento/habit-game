@@ -44,21 +44,21 @@
       padding: 0 16px 40px;
     }
 
-    .range-nav {
+    .month-nav {
       display: flex;
       gap: 16px;
       padding: 12px 0;
       border-bottom: 1px solid #e5e5e5;
     }
 
-    .range-nav a {
+    .month-nav a {
       font-size: 0.75rem;
       font-weight: 400;
       color: #9ca3af;
       text-decoration: none;
     }
 
-    .range-nav a.active {
+    .month-nav a.active {
       font-weight: 700;
       color: #111;
     }
@@ -117,9 +117,10 @@
   </header>
 
   <main>
-    <nav class="range-nav">
-      <a href="/history?range=week"{{if eq .CurrentRange "week"}} class="active"{{end}}>直近7日</a>
-      <a href="/history?range=month"{{if eq .CurrentRange "month"}} class="active"{{end}}>当月</a>
+    <nav class="month-nav">
+      {{range .Months}}
+      <a href="/history?month={{.}}"{{if eq . $.SelectedMonth}} class="active"{{end}}>{{.}}</a>
+      {{end}}
     </nav>
 
     {{if .Habits}}

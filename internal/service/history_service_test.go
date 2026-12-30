@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,8 +24,14 @@ type stubDateRangeFinder struct {
 	err    error
 }
 
-func (s *stubDateRangeFinder) FindByDateRange(_ context.Context, _, _ string) (map[string]map[int64]bool, error) {
-	return s.result, s.err
+func (s *stubDateRangeFinder) FindByDateRange(_ context.Context, from, to string) (map[string]map[int64]bool, error) {
+	inRange := make(map[string]map[int64]bool)
+	for date, done := range s.result {
+		if from <= date && date <= to {
+			inRange[date] = done
+		}
+	}
+	return inRange, s.err
 }
 
 func fixedNow(year int, month time.Month, day int) func() time.Time {
@@ -49,13 +56,13 @@ func TestHistoryService_BuildHistory_Month(t *testing.T) {
 		fixedNow(2026, time.April, 5),
 	)
 
-	data, err := svc.BuildHistory(context.Background(), "month")
+	data, err := svc.BuildHistory(context.Background(), "2026-04")
 	if err != nil {
 		t.Fatalf("BuildHistory: %v", err)
 	}
 
-	if data.CurrentRange != "month" {
-		t.Errorf("CurrentRange = %q, want %q", data.CurrentRange, "month")
+	if data.SelectedMonth != "2026-04" {
+		t.Errorf("SelectedMonth = %q, want %q", data.SelectedMonth, "2026-04")
 	}
 	if len(data.Habits) != 2 {
 		t.Fatalf("expected 2 habits, got %d", len(data.Habits))
@@ -87,39 +94,47 @@ func TestHistoryService_BuildHistory_Month(t *testing.T) {
 	}
 }
 
-func TestHistoryService_BuildHistory_Week(t *testing.T) {
-	habits := []model.Habit{
-		{ID: 1, Name: "早起き"},
+func TestHistoryService_BuildHistory_PastMonth(t *testing.T) {
+	tests := []struct {
+		name      string
+		month     string
+		wantFirst string
+		wantLast  string
+		wantRows  int
+	}{
+		{"先月は1日から末日まで", "2026-02", "2026-02-28", "2026-02-01", 28},
+		{"6か月前の月も1日から末日まで", "2025-09", "2025-09-30", "2025-09-01", 30},
 	}
-	records := map[string]map[int64]bool{
-		"2026-04-10": {1: true},
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := service.NewHistoryService(
+				&stubHabitFinder{habits: []model.Habit{{ID: 1, Name: "早起き"}}},
+				&stubDateRangeFinder{result: map[string]map[int64]bool{
+					tt.wantFirst: {1: true},
+					tt.wantLast:  {1: true},
+				}},
+				fixedNow(2026, time.March, 12),
+			)
 
-	svc := service.NewHistoryService(
-		&stubHabitFinder{habits: habits},
-		&stubDateRangeFinder{result: records},
-		fixedNow(2026, time.April, 12),
-	)
+			data, err := svc.BuildHistory(context.Background(), tt.month)
+			if err != nil {
+				t.Fatalf("BuildHistory: %v", err)
+			}
 
-	data, err := svc.BuildHistory(context.Background(), "week")
-	if err != nil {
-		t.Fatalf("BuildHistory: %v", err)
-	}
-
-	if data.CurrentRange != "week" {
-		t.Errorf("CurrentRange = %q, want %q", data.CurrentRange, "week")
-	}
-	// 今日から6日前〜今日 = 7日分
-	if len(data.Rows) != 7 {
-		t.Fatalf("expected 7 rows, got %d", len(data.Rows))
-	}
-	// 最初の日付が4/12（今日、新しい順）であること
-	if data.Rows[0].Date != "2026-04-12" {
-		t.Errorf("first row date = %q, want %q", data.Rows[0].Date, "2026-04-12")
-	}
-	// 最後の日付が4/6（6日前）であること
-	if data.Rows[6].Date != "2026-04-06" {
-		t.Errorf("last row date = %q, want %q", data.Rows[6].Date, "2026-04-06")
+			if data.SelectedMonth != tt.month {
+				t.Errorf("SelectedMonth = %q, want %q", data.SelectedMonth, tt.month)
+			}
+			if len(data.Rows) != tt.wantRows {
+				t.Fatalf("expected %d rows, got %d", tt.wantRows, len(data.Rows))
+			}
+			first, last := data.Rows[0], data.Rows[len(data.Rows)-1]
+			if first.Date != tt.wantFirst || !first.DoneByHabit[1] {
+				t.Errorf("first row = %+v, want %s done", first, tt.wantFirst)
+			}
+			if last.Date != tt.wantLast || !last.DoneByHabit[1] {
+				t.Errorf("last row = %+v, want %s done", last, tt.wantLast)
+			}
+		})
 	}
 }
 
@@ -134,7 +149,7 @@ func TestHistoryService_BuildHistory_DescendingOrder(t *testing.T) {
 		fixedNow(2026, time.April, 3),
 	)
 
-	data, err := svc.BuildHistory(context.Background(), "month")
+	data, err := svc.BuildHistory(context.Background(), "2026-04")
 	if err != nil {
 		t.Fatalf("BuildHistory: %v", err)
 	}
@@ -168,7 +183,7 @@ func TestHistoryService_BuildHistory_MarksDaysBeforeHabitWasAdded(t *testing.T) 
 		fixedNow(2026, time.April, 5),
 	)
 
-	data, err := svc.BuildHistory(context.Background(), "month")
+	data, err := svc.BuildHistory(context.Background(), "2026-04")
 	if err != nil {
 		t.Fatalf("BuildHistory: %v", err)
 	}
@@ -193,21 +208,76 @@ func TestHistoryService_BuildHistory_MarksDaysBeforeHabitWasAdded(t *testing.T) 
 	}
 }
 
-func TestHistoryService_BuildHistory_InvalidRangeFallsBackToMonth(t *testing.T) {
-	svc := service.NewHistoryService(
-		&stubHabitFinder{habits: []model.Habit{{ID: 1, Name: "早起き"}}},
-		&stubDateRangeFinder{result: map[string]map[int64]bool{}},
-		fixedNow(2026, time.April, 5),
-	)
+func TestHistoryService_BuildHistory_FallsBackToCurrentMonth(t *testing.T) {
+	tests := []struct {
+		name  string
+		month string
+	}{
+		{"指定なし", ""},
+		{"7か月前", "2025-08"},
+		{"未来の月", "2026-04"},
+		{"存在しない月", "2026-13"},
+		{"ゼロ埋めなし", "2026-2"},
+		{"月でない値", "week"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := service.NewHistoryService(
+				&stubHabitFinder{habits: []model.Habit{{ID: 1, Name: "早起き"}}},
+				&stubDateRangeFinder{},
+				fixedNow(2026, time.March, 12),
+			)
 
-	data, err := svc.BuildHistory(context.Background(), "invalid")
-	if err != nil {
-		t.Fatalf("BuildHistory: %v", err)
+			data, err := svc.BuildHistory(context.Background(), tt.month)
+			if err != nil {
+				t.Fatalf("BuildHistory: %v", err)
+			}
+
+			if data.SelectedMonth != "2026-03" {
+				t.Errorf("SelectedMonth = %q, want %q", data.SelectedMonth, "2026-03")
+			}
+			// 当月1日〜今日 = 12日分の行
+			if len(data.Rows) != 12 {
+				t.Errorf("expected 12 rows, got %d", len(data.Rows))
+			}
+		})
 	}
-	if data.CurrentRange != "month" {
-		t.Errorf("CurrentRange = %q, want %q", data.CurrentRange, "month")
+}
+
+func TestHistoryService_BuildHistory_ListsMonthsOldestFirst(t *testing.T) {
+	tests := []struct {
+		name string
+		now  func() time.Time
+		want []string
+	}{
+		{
+			"年をまたぐ",
+			fixedNow(2026, time.March, 12),
+			[]string{"2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03"},
+		},
+		{
+			"31日でも日数の少ない月を飛ばさない",
+			fixedNow(2026, time.August, 31),
+			[]string{"2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08"},
+		},
+		{
+			"UTC では前月でも JST で月が変わっていれば当月とする",
+			func() time.Time { return time.Date(2026, time.March, 31, 15, 0, 0, 0, time.UTC) },
+			[]string{"2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04"},
+		},
 	}
-	if len(data.Rows) != 5 {
-		t.Fatalf("expected 5 rows (month 4/1-4/5), got %d", len(data.Rows))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := service.NewHistoryService(&stubHabitFinder{}, &stubDateRangeFinder{}, tt.now)
+
+			data, err := svc.BuildHistory(context.Background(), "")
+			if err != nil {
+				t.Fatalf("BuildHistory: %v", err)
+			}
+
+			if !slices.Equal(data.Months, tt.want) {
+				t.Errorf("Months = %v, want %v", data.Months, tt.want)
+			}
+		})
 	}
 }
