@@ -124,11 +124,6 @@ func (s *AchievementService) currentValue(ctx context.Context, typ string, habit
 // Add adds an unachieved achievement with the type, habit, target and reward
 // of a. Invalid input is reported as an *AchievementInputError.
 func (s *AchievementService) Add(ctx context.Context, a model.Achievement) error {
-	exp, err := s.exp.Calculate(ctx)
-	if err != nil {
-		return fmt.Errorf("calculate level: %w", err)
-	}
-
 	var invalid AchievementInputError
 	switch a.Type {
 	case model.AchievementTypeLevel:
@@ -146,8 +141,14 @@ func (s *AchievementService) Add(ctx context.Context, a model.Achievement) error
 	switch {
 	case a.Target < 1 || a.Target > maxAchievementTarget:
 		invalid.Target = ErrTargetOutOfRange
-	case a.Type == model.AchievementTypeLevel && a.Target <= exp.Level:
-		invalid.Target = ErrTargetAlreadyReached
+	case invalid.Type == nil: // otherwise there is no value to compare with
+		current, err := s.currentValue(ctx, a.Type, a.HabitID)
+		if err != nil {
+			return err
+		}
+		if a.Target <= current {
+			invalid.Target = ErrTargetAlreadyReached
+		}
 	}
 	a.Reward, invalid.Reward = normalizeReward(a.Reward)
 	if invalid != (AchievementInputError{}) {

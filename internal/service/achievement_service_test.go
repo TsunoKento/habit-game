@@ -262,6 +262,52 @@ func TestAchievementService_Add_RejectsStreakOfInactiveHabit(t *testing.T) {
 	}
 }
 
+func TestAchievementService_Add_ComparesStreakTargetWithCurrentStreak(t *testing.T) {
+	tests := []struct {
+		name   string
+		target int
+		want   error
+	}{
+		{"現在の連続日数より短い目標値", 4, service.ErrTargetAlreadyReached},
+		{"現在の連続日数と同じ目標値", 5, service.ErrTargetAlreadyReached},
+		{"現在の連続日数の次の目標値", 6, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &achievementRepositoryMock{}
+			// 総合レベルは目標値を超えているが、連続日数の判定には関係しない。
+			err := newAchievementService(repo, expCalculatorMock{level: 12}).Add(context.Background(),
+				model.Achievement{Type: model.AchievementTypeStreak, HabitID: 1, Target: tt.target})
+
+			if tt.want == nil {
+				if err != nil || len(repo.created) != 1 {
+					t.Errorf("Add error = %v, created = %+v, want one achievement", err, repo.created)
+				}
+				return
+			}
+			var got *service.AchievementInputError
+			if !errors.As(err, &got) || *got != (service.AchievementInputError{Target: tt.want}) {
+				t.Errorf("Add error = %v, want target error %v", err, tt.want)
+			}
+			if len(repo.created) != 0 {
+				t.Errorf("created = %+v, want nothing", repo.created)
+			}
+		})
+	}
+}
+
+func TestAchievementService_Add_ReturnsStreakError(t *testing.T) {
+	wantErr := errors.New("db down")
+	svc := service.NewAchievementService(&achievementRepositoryMock{}, expCalculatorMock{level: 1},
+		streakCalculatorMock{err: wantErr}, activeHabitsMock{habits: []model.Habit{{ID: 1}}})
+
+	err := svc.Add(context.Background(), model.Achievement{Type: model.AchievementTypeStreak, HabitID: 1, Target: 30})
+
+	if !errors.Is(err, wantErr) {
+		t.Errorf("Add error = %v, want %v", err, wantErr)
+	}
+}
+
 func TestAchievementService_Add_ReturnsHabitsError(t *testing.T) {
 	wantErr := errors.New("db down")
 	svc := service.NewAchievementService(&achievementRepositoryMock{}, expCalculatorMock{level: 1},
