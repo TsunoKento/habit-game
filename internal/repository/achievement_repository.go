@@ -16,6 +16,16 @@ func NewSQLiteAchievementRepository(db *sql.DB) *SQLiteAchievementRepository {
 	return &SQLiteAchievementRepository{db: db}
 }
 
+// Create adds an unachieved achievement for reaching the total level target.
+func (r *SQLiteAchievementRepository) Create(ctx context.Context, target int, reward string) error {
+	if _, err := r.db.ExecContext(ctx,
+		`INSERT INTO achievements (type, target, reward) VALUES ('level', ?, ?)`, target, reward,
+	); err != nil {
+		return fmt.Errorf("insert achievement: %w", err)
+	}
+	return nil
+}
+
 // FindUnachieved returns the unachieved achievements in the order they were
 // added.
 func (r *SQLiteAchievementRepository) FindUnachieved(ctx context.Context) ([]model.Achievement, error) {

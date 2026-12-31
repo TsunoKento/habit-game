@@ -3,11 +3,16 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"habit-game/internal/model"
 )
 
+// AchievementTypeLevel is the condition of reaching a total level.
+const AchievementTypeLevel = "level"
+
 type achievementRepository interface {
+	Create(ctx context.Context, target int, reward string) error
 	FindUnachieved(ctx context.Context) ([]model.Achievement, error)
 	FindAchieved(ctx context.Context) ([]model.Achievement, error)
 }
@@ -43,4 +48,12 @@ func (s *AchievementService) List(ctx context.Context) (*model.AchievementList, 
 		achieved[i].AchievedDate = dateKey(achieved[i].AchievedAt)
 	}
 	return &model.AchievementList{Level: exp.Level, Unachieved: unachieved, Achieved: achieved}, nil
+}
+
+// Add adds an achievement of the given type.
+func (s *AchievementService) Add(ctx context.Context, typ string, target int, reward string) error {
+	if err := s.repo.Create(ctx, target, strings.TrimSpace(reward)); err != nil {
+		return fmt.Errorf("create achievement: %w", err)
+	}
+	return nil
 }

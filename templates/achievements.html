@@ -86,6 +86,65 @@
       font-size: 0.75rem;
       color: #9ca3af;
     }
+
+    .add-form {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 0 0 12px;
+      border-bottom: 1px solid #e5e5e5;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .reward-field {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .input {
+      width: 100%;
+      height: 32px;
+      padding: 4px 8px;
+      font-family: inherit;
+      font-size: 1rem;
+      color: #111;
+      background: #fff;
+      border: 1px solid #e5e5e5;
+    }
+
+    .target-input {
+      width: 88px;
+      text-align: right;
+    }
+
+    .input:focus {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
+    }
+
+    .primary-btn {
+      padding: 8px 20px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+    }
+
+    .primary-btn:hover {
+      background: #1d4ed8;
+    }
+
+    .primary-btn:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
   </style>
 </head>
 <body>
@@ -107,6 +166,22 @@
     {{else}}
     <p class="empty">未達成の実績がありません</p>
     {{end}}
+
+    <p class="section-title">実績を追加</p>
+    <form class="add-form" method="post" action="/achievements" novalidate>
+      <div class="field">
+        <select class="input" name="type" aria-label="条件">
+          <option value="level">総合レベル</option>
+        </select>
+      </div>
+      <div class="field">
+        <input class="input target-input" type="number" name="target" min="1" max="9999" aria-label="目標値" placeholder="目標値">
+      </div>
+      <div class="field reward-field">
+        <input class="input" type="text" name="reward" aria-label="報酬" placeholder="報酬（任意）">
+      </div>
+      <button class="primary-btn" type="submit">追加</button>
+    </form>
 
     {{if .Achieved}}
     <p class="section-title">達成済み</p>

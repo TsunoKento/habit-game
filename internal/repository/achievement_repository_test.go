@@ -82,3 +82,21 @@ func TestAchievementRepository_FindAchieved_ReturnsNewestFirst(t *testing.T) {
 		t.Errorf("AchievedAt = %v, want %v", last.AchievedAt, want)
 	}
 }
+
+func TestAchievementRepository_Create_AddsUnachievedAchievement(t *testing.T) {
+	repo, _ := newAchievementRepository(t)
+	ctx := context.Background()
+
+	if err := repo.Create(ctx, 100, "旅行に行く"); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	got, err := repo.FindUnachieved(ctx)
+	if err != nil {
+		t.Fatalf("FindUnachieved: %v", err)
+	}
+	want := []model.Achievement{{ID: 1, Target: 100, Reward: "旅行に行く"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("FindUnachieved = %+v, want %+v", got, want)
+	}
+}

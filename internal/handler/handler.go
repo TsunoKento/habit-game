@@ -92,6 +92,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /settings", h.handleUpdateSettings)
 	mux.HandleFunc("POST /settings/distribute", h.handleDistribute)
 	mux.HandleFunc("GET /achievements", h.handleAchievements)
+	mux.HandleFunc("POST /achievements", h.handleAddAchievement)
 	mux.HandleFunc("POST /habits", h.handleAddHabit)
 	mux.HandleFunc("POST /habits/{id}/delete", h.handleDeleteHabit)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)

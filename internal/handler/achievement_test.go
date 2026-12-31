@@ -15,8 +15,13 @@ import (
 )
 
 type achievementServiceStub struct {
-	list model.AchievementList
-	err  error
+	list  model.AchievementList
+	err   error
+	addFn func(ctx context.Context, typ string, target int, reward string) error
+}
+
+func (s achievementServiceStub) Add(ctx context.Context, typ string, target int, reward string) error {
+	return s.addFn(ctx, typ, target, reward)
 }
 
 func (s achievementServiceStub) List(context.Context) (*model.AchievementList, error) {
@@ -98,5 +103,55 @@ func TestGetAchievements_Returns500WhenServiceFails(t *testing.T) {
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected status 500, got %d", w.Code)
+	}
+}
+
+func TestGetAchievements_HasAddForm(t *testing.T) {
+	body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements")
+
+	assertInOrder(t, body,
+		`<form class="add-form" method="post" action="/achievements"`,
+		`name="type"`, `<option value="level">総合レベル</option>`,
+		`name="target"`, `name="reward"`, `<button class="primary-btn" type="submit">追加</button>`)
+}
+
+func TestPostAchievements_AddsAndRedirects(t *testing.T) {
+	var gotType, gotReward string
+	var gotTarget int
+	h := newAchievementHandler(achievementServiceStub{
+		addFn: func(_ context.Context, typ string, target int, reward string) error {
+			gotType, gotTarget, gotReward = typ, target, reward
+			return nil
+		},
+	})
+
+	w := postForm(h, "/achievements", "type=level&target=100&reward=旅行に行く")
+
+	assertRedirect(t, w, "/achievements?notice=added")
+	if gotType != "level" || gotTarget != 100 || gotReward != "旅行に行く" {
+		t.Errorf("Add called with (%q, %d, %q), want (level, 100, 旅行に行く)", gotType, gotTarget, gotReward)
+	}
+}
+
+func TestPostAchievements_ErrorStatus(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		addFn: func(context.Context, string, int, string) error { return errors.New("db down") },
+	})
+
+	if w := postForm(h, "/achievements", "type=level&target=100"); w.Code != http.StatusInternalServerError {
+		t.Errorf("service failure: expected status 500, got %d", w.Code)
+	}
+	if w := postForm(h, "/achievements", "target=%zz"); w.Code != http.StatusBadRequest {
+		t.Errorf("unreadable form: expected status 400, got %d", w.Code)
+	}
+}
+
+func assertRedirect(t *testing.T, w *httptest.ResponseRecorder, wantLocation string) {
+	t.Helper()
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != wantLocation {
+		t.Fatalf("Location = %q, want %q", location, wantLocation)
 	}
 }
