@@ -1523,7 +1523,7 @@ func newDayHandler(doneSvc habitDoneServiceStub) http.Handler {
 func newDayHandlerWithHabits(habits []model.Habit, doneSvc habitDoneServiceStub) http.Handler {
 	return handler.New(handler.Deps{
 		DayTmpl:            template.Must(template.ParseFS(templates.FS, "day.html")),
-		NotFoundTmpl:       template.Must(template.ParseFS(templates.FS, "notfound.html")),
+		Web:                webBuild,
 		Service:            &mockHabitService{habits: habits},
 		DoneService:        doneSvc,
 		AchievementService: achievementServiceStub{},
@@ -1587,23 +1587,6 @@ func TestGetDay_ShowsDoneButtonOnlyForUndoneHabits(t *testing.T) {
 	}
 	if strings.Contains(body, "取り消す") {
 		t.Errorf("past day page should not offer 取り消す")
-	}
-}
-
-// assertNotFoundPage は 404 ステータスで 404 ページが描画されたことを確認する。
-func assertNotFoundPage(t *testing.T, w *httptest.ResponseRecorder) {
-	t.Helper()
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("expected status 404, got %d", w.Code)
-	}
-	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-		t.Errorf("Content-Type = %q, want text/html", ct)
-	}
-	body := w.Body.String()
-	for _, want := range []string{"404", "ページが見つかりません", `href="/"`, `href="/history"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("404 page does not contain %q: %s", want, body)
-		}
 	}
 }
 
@@ -1811,11 +1794,11 @@ func TestPostDayHabitDone_ReturnsBadRequestForInvalidPath(t *testing.T) {
 
 func TestGetUnknownPath_ShowsNotFoundPage(t *testing.T) {
 	h := handler.New(handler.Deps{
-		Tmpl:         template.Must(template.ParseFS(templates.FS, "index.html")),
-		NotFoundTmpl: template.Must(template.ParseFS(templates.FS, "notfound.html")),
-		Service:      &mockHabitService{},
-		DoneService:  habitDoneServiceStub{},
-		ExpService:   expServiceStub{},
+		Tmpl:        template.Must(template.ParseFS(templates.FS, "index.html")),
+		Web:         webBuild,
+		Service:     &mockHabitService{},
+		DoneService: habitDoneServiceStub{},
+		ExpService:  expServiceStub{},
 	})
 
 	for _, path := range []string{"/no-such-page", "/days/2026-03-20/extra"} {

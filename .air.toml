@@ -5,7 +5,7 @@ tmp_dir = "tmp"
   cmd = "CGO_ENABLED=1 go build -o ./tmp/app ./cmd/app/"
   bin = "./tmp/app"
   include_ext = ["go", "html", "css"]
-  exclude_dir = ["tmp", "data", ".git"]
+  exclude_dir = ["tmp", "data", ".git", "web/node_modules", "web/src"]
   delay = 500
 
 [log]

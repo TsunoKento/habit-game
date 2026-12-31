@@ -18,7 +18,6 @@ func TestPages_ShowAppNameInTitle(t *testing.T) {
 		HistoryTmpl:  template.Must(template.ParseFS(templates.FS, "history.html")),
 		SettingsTmpl: template.Must(template.ParseFS(templates.FS, "settings.html")),
 		DayTmpl:      template.Must(template.ParseFS(templates.FS, "day.html")),
-		NotFoundTmpl: template.Must(template.ParseFS(templates.FS, "notfound.html")),
 		Service:      &mockHabitService{},
 		DoneService:  habitDoneServiceStub{},
 		HistoryService: historyServiceStub{
@@ -36,7 +35,6 @@ func TestPages_ShowAppNameInTitle(t *testing.T) {
 		{"/history", "<title>履歴 - 習慣レベル</title>"},
 		{"/settings", "<title>設定 - 習慣レベル</title>"},
 		{"/days/2026-03-20", "<title>過去の記録 - 習慣レベル</title>"},
-		{"/no-such-page", "<title>ページが見つかりません - 習慣レベル</title>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

@@ -18,3 +18,5 @@ jobs:
         run: docker build -t habit-game .
       - name: Test
         run: docker compose run --rm dev go test ./...
+      - name: Web test
+        run: docker compose run --rm web npm test

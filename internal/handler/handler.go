@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -22,7 +23,7 @@ type Handler struct {
 	settingsTmpl       *template.Template
 	dayTmpl            *template.Template
 	achievementsTmpl   *template.Template
-	notFoundTmpl       *template.Template
+	web                fs.FS
 	service            service.HabitService
 	habitDoneService   HabitDoneService
 	expService         ExpService
@@ -53,7 +54,7 @@ type Deps struct {
 	SettingsTmpl       *template.Template
 	DayTmpl            *template.Template
 	AchievementsTmpl   *template.Template
-	NotFoundTmpl       *template.Template
+	Web                fs.FS // web/ のビルド結果
 	Service            service.HabitService
 	DoneService        HabitDoneService
 	ExpService         ExpService
@@ -75,7 +76,7 @@ func New(d Deps) http.Handler {
 		settingsTmpl:       d.SettingsTmpl,
 		dayTmpl:            d.DayTmpl,
 		achievementsTmpl:   d.AchievementsTmpl,
-		notFoundTmpl:       d.NotFoundTmpl,
+		web:                d.Web,
 		service:            d.Service,
 		habitDoneService:   d.DoneService,
 		expService:         d.ExpService,
@@ -85,6 +86,7 @@ func New(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.handleDashboard)
 	mux.HandleFunc("GET /", h.notFound)
+	mux.HandleFunc("GET /assets/{file...}", h.handleAsset)
 	mux.HandleFunc("GET /history", h.handleHistory)
 	mux.HandleFunc("GET /days/{date}", h.handleDay)
 	mux.HandleFunc("POST /days/{date}/habits/{id}/done", h.handleDayHabitDone)
@@ -447,14 +449,9 @@ func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
 	h.redirectAfterDoneChange(w, r, err, "record habit completion", "/")
 }
 
-// render はテンプレートを 200 で書き出す。
-func render(w http.ResponseWriter, tmpl *template.Template, data any) {
-	renderStatus(w, http.StatusOK, tmpl, data)
-}
-
-// renderStatus はテンプレートをバッファに描画してから、status を付けてレスポンスに書き出す。
+// render はテンプレートをバッファに描画してから、レスポンスに書き出す。
 // 描画に失敗した場合は途中まで書き出さずに 500 を返す。
-func renderStatus(w http.ResponseWriter, status int, tmpl *template.Template, data any) {
+func render(w http.ResponseWriter, tmpl *template.Template, data any) {
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, data); err != nil {
 		log.Printf("template render error: %v", err)
@@ -462,16 +459,9 @@ func renderStatus(w http.ResponseWriter, status int, tmpl *template.Template, da
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
 	if _, err := buf.WriteTo(w); err != nil {
 		log.Printf("write response error: %v", err)
 	}
-}
-
-// notFound は 404 ページを表示する。URL はそのままでリダイレクトはしない。
-// 定義されていない GET パスのハンドラとしても使う。
-func (h *Handler) notFound(w http.ResponseWriter, _ *http.Request) {
-	renderStatus(w, http.StatusNotFound, h.notFoundTmpl, nil)
 }
 
 // parseDatePath はパスの {date}（YYYY-MM-DD）を JST の日付として読む。
