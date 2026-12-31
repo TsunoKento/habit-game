@@ -175,18 +175,26 @@ func TestAchievementRepository_UpdateReward(t *testing.T) {
 		name       string
 		id         int64
 		wantErr    error
-		wantReward string // of achievements 1 and 2, joined
+		wantReward string // of all achievements, joined
 	}{
-		{"未達成", 1, nil, "新しい報酬/本"},
-		{"達成済み", 2, repository.ErrAlreadyAchieved, "旅行/本"},
-		{"存在しない", 9, repository.ErrAchievementNotFound, "旅行/本"},
+		{"未達成", 1, nil, "新しい報酬/本/寿司/服/花"},
+		{"達成済み", 2, repository.ErrAlreadyAchieved, "旅行/本/寿司/服/花"},
+		{"未達成の連続日数", 3, nil, "旅行/本/新しい報酬/服/花"},
+		{"削除した習慣の未達成", 4, repository.ErrAchievementNotFound, "旅行/本/寿司/服/花"},
+		{"削除した習慣の達成済み", 5, repository.ErrAlreadyAchieved, "旅行/本/寿司/服/花"},
+		{"存在しない", 9, repository.ErrAchievementNotFound, "旅行/本/寿司/服/花"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, conn := newAchievementRepository(t)
-			mustExec(t, conn, `INSERT INTO achievements (id, type, target, reward, achieved_at) VALUES
-				(1, 'level', 50, '旅行', NULL),
-				(2, 'level', 5, '本', '2026-01-01 00:00:00')`)
+			mustExec(t, conn, `
+				INSERT INTO achievements (id, type, habit_id, target, reward, achieved_at) VALUES
+					(1, 'level', NULL, 50, '旅行', NULL),
+					(2, 'level', NULL, 5, '本', '2026-01-01 00:00:00'),
+					(3, 'streak', 2, 30, '寿司', NULL),
+					(4, 'streak', 1, 30, '服', NULL),
+					(5, 'streak', 1, 7, '花', '2026-01-01 00:00:00');
+				UPDATE habits SET deleted_at = '2026-01-02 00:00:00' WHERE id = 1`)
 			ctx := context.Background()
 
 			if err := repo.RequireUnachieved(ctx, tt.id); !errors.Is(err, tt.wantErr) {
@@ -214,16 +222,24 @@ func TestAchievementRepository_Delete(t *testing.T) {
 		wantErr       error
 		wantRemaining string
 	}{
-		{"未達成", 1, nil, "2"},
-		{"達成済み", 2, nil, "1"},
-		{"存在しない", 9, repository.ErrAchievementNotFound, "1,2"},
+		{"未達成", 1, nil, "2,3,4,5"},
+		{"達成済み", 2, nil, "1,3,4,5"},
+		{"未達成の連続日数", 3, nil, "1,2,4,5"},
+		{"削除した習慣の未達成", 4, repository.ErrAchievementNotFound, "1,2,3,4,5"},
+		{"削除した習慣の達成済み", 5, nil, "1,2,3,4"},
+		{"存在しない", 9, repository.ErrAchievementNotFound, "1,2,3,4,5"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, conn := newAchievementRepository(t)
-			mustExec(t, conn, `INSERT INTO achievements (id, type, target, reward, achieved_at) VALUES
-				(1, 'level', 50, '', NULL),
-				(2, 'level', 5, '', '2026-01-01 00:00:00')`)
+			mustExec(t, conn, `
+				INSERT INTO achievements (id, type, habit_id, target, reward, achieved_at) VALUES
+					(1, 'level', NULL, 50, '', NULL),
+					(2, 'level', NULL, 5, '', '2026-01-01 00:00:00'),
+					(3, 'streak', 2, 30, '', NULL),
+					(4, 'streak', 1, 30, '', NULL),
+					(5, 'streak', 1, 7, '', '2026-01-01 00:00:00');
+				UPDATE habits SET deleted_at = '2026-01-02 00:00:00' WHERE id = 1`)
 
 			if err := repo.Delete(context.Background(), tt.id); !errors.Is(err, tt.wantErr) {
 				t.Errorf("Delete error = %v, want %v", err, tt.wantErr)

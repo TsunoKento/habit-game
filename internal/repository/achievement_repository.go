@@ -18,6 +18,11 @@ var ErrAchievementNotFound = errors.New("achievement not found")
 // unachieved achievement.
 var ErrAlreadyAchieved = errors.New("achievement is already achieved")
 
+// shownCondition leaves out the unachieved achievements of deleted habits. No
+// page shows them any more, so changing one is reported as not found.
+const shownCondition = `(achieved_at IS NOT NULL OR habit_id IS NULL
+	OR EXISTS (SELECT 1 FROM habits WHERE habits.id = habit_id AND deleted_at IS NULL))`
+
 type SQLiteAchievementRepository struct {
 	db *sql.DB
 }
@@ -81,7 +86,7 @@ func (r *SQLiteAchievementRepository) find(ctx context.Context, clauses string) 
 // UpdateReward changes the reward of an unachieved achievement.
 func (r *SQLiteAchievementRepository) UpdateReward(ctx context.Context, id int64, reward string) error {
 	result, err := r.db.ExecContext(ctx,
-		`UPDATE achievements SET reward = ? WHERE id = ? AND achieved_at IS NULL`, reward, id,
+		`UPDATE achievements SET reward = ? WHERE id = ? AND achieved_at IS NULL AND `+shownCondition, reward, id,
 	)
 	if err != nil {
 		return fmt.Errorf("update reward: %w", err)
@@ -101,7 +106,7 @@ func (r *SQLiteAchievementRepository) UpdateReward(ctx context.Context, id int64
 func (r *SQLiteAchievementRepository) RequireUnachieved(ctx context.Context, id int64) error {
 	var achieved bool
 	err := r.db.QueryRowContext(ctx,
-		`SELECT achieved_at IS NOT NULL FROM achievements WHERE id = ?`, id,
+		`SELECT achieved_at IS NOT NULL FROM achievements WHERE id = ? AND `+shownCondition, id,
 	).Scan(&achieved)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -116,7 +121,7 @@ func (r *SQLiteAchievementRepository) RequireUnachieved(ctx context.Context, id 
 
 // Delete removes the achievement, whether achieved or not.
 func (r *SQLiteAchievementRepository) Delete(ctx context.Context, id int64) error {
-	result, err := r.db.ExecContext(ctx, `DELETE FROM achievements WHERE id = ?`, id)
+	result, err := r.db.ExecContext(ctx, `DELETE FROM achievements WHERE id = ? AND `+shownCondition, id)
 	if err != nil {
 		return fmt.Errorf("delete achievement %d: %w", id, err)
 	}
