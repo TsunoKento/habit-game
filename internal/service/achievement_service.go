@@ -12,9 +12,6 @@ import (
 	"habit-game/internal/repository"
 )
 
-// AchievementTypeLevel is the condition of reaching a total level.
-const AchievementTypeLevel = "level"
-
 const (
 	maxAchievementTarget = 9999
 	maxRewardLength      = 50
@@ -44,11 +41,11 @@ func (e *AchievementInputError) Error() string {
 }
 
 type achievementRepository interface {
-	Create(ctx context.Context, target int, reward string) error
+	Create(ctx context.Context, a model.Achievement) error
 	RequireUnachieved(ctx context.Context, id int64) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
 	Delete(ctx context.Context, id int64) error
-	AchieveLevel(ctx context.Context, level int) ([]int64, error)
+	Achieve(ctx context.Context, ids []int64) error
 	FindUnachieved(ctx context.Context) ([]model.Achievement, error)
 	FindAchieved(ctx context.Context) ([]model.Achievement, error)
 }
@@ -57,24 +54,27 @@ type expCalculator interface {
 	Calculate(ctx context.Context) (*ExpResult, error)
 }
 
+type streakCalculator interface {
+	Streak(ctx context.Context, habitID int64) (int, error)
+}
+
 type AchievementService struct {
-	repo achievementRepository
-	exp  expCalculator
+	repo    achievementRepository
+	exp     expCalculator
+	streaks streakCalculator
+	habits  habitFinder
 }
 
-func NewAchievementService(repo achievementRepository, exp expCalculator) *AchievementService {
-	return &AchievementService{repo: repo, exp: exp}
+func NewAchievementService(repo achievementRepository, exp expCalculator, streaks streakCalculator, habits habitFinder) *AchievementService {
+	return &AchievementService{repo: repo, exp: exp, streaks: streaks, habits: habits}
 }
 
-// List returns every achievement along with the current level.
+// List returns every achievement, the unachieved ones with their current
+// values, and the habits to choose from when adding one.
 func (s *AchievementService) List(ctx context.Context) (*model.AchievementList, error) {
-	exp, err := s.exp.Calculate(ctx)
+	unachieved, err := s.findUnachieved(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("calculate level: %w", err)
-	}
-	unachieved, err := s.repo.FindUnachieved(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("find unachieved: %w", err)
+		return nil, err
 	}
 	achieved, err := s.repo.FindAchieved(ctx)
 	if err != nil {
@@ -83,33 +83,95 @@ func (s *AchievementService) List(ctx context.Context) (*model.AchievementList, 
 	for i := range achieved {
 		achieved[i].AchievedDate = dateKey(achieved[i].AchievedAt)
 	}
-	return &model.AchievementList{Level: exp.Level, Unachieved: unachieved, Achieved: achieved}, nil
+	habits, err := s.habits.FindAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find habits: %w", err)
+	}
+	return &model.AchievementList{Habits: habits, Unachieved: unachieved, Achieved: achieved}, nil
 }
 
-// Add adds an achievement of the given type. Invalid input is reported as an
-// *AchievementInputError.
-func (s *AchievementService) Add(ctx context.Context, typ string, target int, reward string) error {
+// findUnachieved returns the unachieved achievements with their current values.
+func (s *AchievementService) findUnachieved(ctx context.Context) ([]model.Achievement, error) {
+	unachieved, err := s.repo.FindUnachieved(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find unachieved: %w", err)
+	}
+	for i, a := range unachieved {
+		if unachieved[i].Current, err = s.currentValue(ctx, a.Type, a.HabitID); err != nil {
+			return nil, err
+		}
+	}
+	return unachieved, nil
+}
+
+// CountUnachievedByHabit returns the number of unachieved streak achievements
+// of each habit, keyed by habit id. Habits without any are left out.
+func (s *AchievementService) CountUnachievedByHabit(ctx context.Context) (map[int64]int, error) {
+	unachieved, err := s.repo.FindUnachieved(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find unachieved: %w", err)
+	}
+	counts := make(map[int64]int)
+	for _, a := range unachieved {
+		if a.Type == model.AchievementTypeStreak {
+			counts[a.HabitID]++
+		}
+	}
+	return counts, nil
+}
+
+// currentValue returns the value that is compared with the target of an
+// achievement of the given type. habitID is only used for a streak.
+func (s *AchievementService) currentValue(ctx context.Context, typ string, habitID int64) (int, error) {
+	if typ == model.AchievementTypeStreak {
+		streak, err := s.streaks.Streak(ctx, habitID)
+		if err != nil {
+			return 0, fmt.Errorf("calculate streak: %w", err)
+		}
+		return streak, nil
+	}
 	exp, err := s.exp.Calculate(ctx)
 	if err != nil {
-		return fmt.Errorf("calculate level: %w", err)
+		return 0, fmt.Errorf("calculate level: %w", err)
 	}
+	return exp.Level, nil
+}
 
+// Add adds an unachieved achievement with the type, habit, target and reward
+// of a. Invalid input is reported as an *AchievementInputError.
+func (s *AchievementService) Add(ctx context.Context, a model.Achievement) error {
 	var invalid AchievementInputError
-	if typ != AchievementTypeLevel {
+	switch a.Type {
+	case model.AchievementTypeLevel:
+	case model.AchievementTypeStreak:
+		habits, err := s.habits.FindAll(ctx)
+		if err != nil {
+			return fmt.Errorf("find habits: %w", err)
+		}
+		if !slices.ContainsFunc(habits, func(h model.Habit) bool { return h.ID == a.HabitID }) {
+			invalid.Type = ErrHabitNotFound
+		}
+	default:
 		invalid.Type = ErrAchievementTypeInvalid
 	}
 	switch {
-	case target < 1 || target > maxAchievementTarget:
+	case a.Target < 1 || a.Target > maxAchievementTarget:
 		invalid.Target = ErrTargetOutOfRange
-	case target <= exp.Level:
-		invalid.Target = ErrTargetAlreadyReached
+	case invalid.Type == nil: // otherwise there is no value to compare with
+		current, err := s.currentValue(ctx, a.Type, a.HabitID)
+		if err != nil {
+			return err
+		}
+		if a.Target <= current {
+			invalid.Target = ErrTargetAlreadyReached
+		}
 	}
-	reward, invalid.Reward = normalizeReward(reward)
+	a.Reward, invalid.Reward = normalizeReward(a.Reward)
 	if invalid != (AchievementInputError{}) {
 		return &invalid
 	}
 
-	if err := s.repo.Create(ctx, target, reward); err != nil {
+	if err := s.repo.Create(ctx, a); err != nil {
 		return fmt.Errorf("create achievement: %w", err)
 	}
 	return nil
@@ -141,19 +203,22 @@ func (s *AchievementService) Delete(ctx context.Context, id int64) error {
 }
 
 // AchieveReached marks every unachieved achievement whose condition is met now
-// as achieved, and returns their ids in ascending order. It is called after a
-// completion is recorded; achievements missed by an earlier failure are
-// included.
+// as achieved, and returns their ids. It is called after a completion is
+// recorded; achievements missed by an earlier failure are included.
 func (s *AchievementService) AchieveReached(ctx context.Context) ([]int64, error) {
-	exp, err := s.exp.Calculate(ctx)
+	unachieved, err := s.findUnachieved(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("calculate level: %w", err)
+		return nil, err
 	}
-	ids, err := s.repo.AchieveLevel(ctx, exp.Level)
-	if err != nil {
-		return nil, fmt.Errorf("achieve level: %w", err)
+	var ids []int64
+	for _, a := range unachieved {
+		if a.Current >= a.Target {
+			ids = append(ids, a.ID)
+		}
 	}
-	slices.Sort(ids)
+	if err := s.repo.Achieve(ctx, ids); err != nil {
+		return nil, fmt.Errorf("achieve: %w", err)
+	}
 	return ids, nil
 }
 

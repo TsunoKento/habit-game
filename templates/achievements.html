@@ -91,6 +91,8 @@
       gap: 12px;
     }
 
+    .achievement-line .text-btn { white-space: nowrap; }
+
     .achievement-title {
       font-weight: 700;
     }
@@ -106,10 +108,12 @@
     }
 
     /* Inputs and the button sit on the first line. Errors go on the lines
-       below, so a long message never changes the column widths. */
+       below, so a long message never changes the column widths. The select is
+       as wide as its longest option, so its column is limited to leave room for
+       the reward when a habit has a long name. */
     .add-form {
       display: grid;
-      grid-template-columns: auto 88px minmax(0, 1fr) auto;
+      grid-template-columns: fit-content(200px) 88px minmax(0, 1fr) auto;
       gap: 4px 12px;
       padding: 0 0 12px;
       border-bottom: 1px solid #e5e5e5;
@@ -228,7 +232,7 @@
           <button class="text-btn" type="submit" onclick="return confirm('「{{.Title}}」を削除しますか？')">削除</button>
         </form>
       </div>
-      <p class="achievement-meta">現在 Lv.{{$.Level}}</p>
+      <p class="achievement-meta">現在 {{.CurrentText}}</p>
       {{$failed := eq .ID $.EditedID}}
       <form class="reward-form" method="post" action="/achievements/{{.ID}}/reward" novalidate>
         <span class="reward-label">報酬</span>
@@ -247,7 +251,10 @@
     <form class="add-form" method="post" action="/achievements" novalidate>
       <div class="field">
         <select class="input" name="type" aria-label="条件"{{if .TypeError}} aria-invalid="true" aria-describedby="type-error"{{end}}>
+          {{if .TypeError}}<option value="" selected disabled>選んでください</option>{{end}}
           <option value="level">総合レベル</option>
+          {{range .Habits}}<option value="streak:{{.ID}}"{{if eq $.NewType (printf "streak:%d" .ID)}} selected{{end}}>「{{.Name}}」の連続日数</option>
+          {{end}}
         </select>
         {{with .TypeError}}<p class="field-error" id="type-error">{{.}}</p>{{end}}
       </div>

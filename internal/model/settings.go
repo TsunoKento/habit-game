@@ -25,6 +25,9 @@ type SettingsData struct {
 	// save, Habits hold the typed names, but the delete button still deletes
 	// the habit under its saved name.
 	SavedNames map[int64]string
+	// UnachievedCounts are the numbers of unachieved achievements that are
+	// hidden when the habit is deleted, keyed by habit id.
+	UnachievedCounts map[int64]int
 
 	// NewHabitName is the name kept in the add form after a failed add.
 	NewHabitName string

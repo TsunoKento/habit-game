@@ -173,7 +173,7 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if err := h.service.UpdateSettings(r.Context(), submitted); err != nil {
 		var invalid *service.SettingsError
 		if errors.As(err, &invalid) {
-			render(w, h.settingsTmpl, model.SettingsData{
+			h.renderSettings(w, r, model.SettingsData{
 				Habits:     submitted,
 				ExpInputs:  expInputs,
 				SavedNames: savedNames,
@@ -312,6 +312,19 @@ func (h *Handler) renderCurrentSettings(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	data.Habits = habits
+	h.renderSettings(w, r, data)
+}
+
+// renderSettings renders the settings page with the numbers of unachieved
+// achievements filled into data.
+func (h *Handler) renderSettings(w http.ResponseWriter, r *http.Request, data model.SettingsData) {
+	counts, err := h.achievementService.CountUnachievedByHabit(r.Context())
+	if err != nil {
+		log.Printf("count unachieved achievements error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	data.UnachievedCounts = counts
 	render(w, h.settingsTmpl, data)
 }
 

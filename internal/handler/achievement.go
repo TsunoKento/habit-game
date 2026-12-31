@@ -14,9 +14,10 @@ import (
 
 type AchievementService interface {
 	List(ctx context.Context) (*model.AchievementList, error)
-	Add(ctx context.Context, typ string, target int, reward string) error
+	Add(ctx context.Context, a model.Achievement) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
 	Delete(ctx context.Context, id int64) error
+	CountUnachievedByHabit(ctx context.Context) (map[int64]int, error)
 	AchieveReached(ctx context.Context) ([]int64, error)
 	FindAchieved(ctx context.Context, ids []int64) ([]model.Achievement, error)
 }
@@ -42,17 +43,21 @@ func (h *Handler) handleAddAchievement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetInput, reward := r.FormValue("target"), r.FormValue("reward")
+	typeInput, targetInput, reward := r.FormValue("type"), r.FormValue("target"), r.FormValue("reward")
+	typ, habitID := parseAchievementType(typeInput)
 	// A non-numeric value becomes 0 and a too large one the largest int, which
 	// the service both rejects as out of range.
 	target, _ := strconv.Atoi(targetInput)
-	if err := h.achievementService.Add(r.Context(), r.FormValue("type"), target, reward); err != nil {
+	if err := h.achievementService.Add(r.Context(), model.Achievement{
+		Type: typ, HabitID: habitID, Target: target, Reward: reward,
+	}); err != nil {
 		var invalid *service.AchievementInputError
 		if errors.As(err, &invalid) {
 			h.renderAchievements(w, r, model.AchievementsData{
 				TypeError:   achievementErrorMessage(invalid.Type),
 				TargetError: achievementErrorMessage(invalid.Target),
 				RewardError: achievementErrorMessage(invalid.Reward),
+				NewType:     typeInput,
 				NewTarget:   targetInput,
 				NewReward:   reward,
 			})
@@ -64,6 +69,18 @@ func (h *Handler) handleAddAchievement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/achievements?notice=added", http.StatusSeeOther)
+}
+
+// parseAchievementType splits a value of the type input, "level" or
+// "streak:{habit id}", into the achievement type and the habit id.
+func parseAchievementType(value string) (typ string, habitID int64) {
+	id, ok := strings.CutPrefix(value, model.AchievementTypeStreak+":")
+	if !ok {
+		return value, 0
+	}
+	// An id that is not a number becomes 0, which is no habit.
+	habitID, _ = strconv.ParseInt(id, 10, 64)
+	return model.AchievementTypeStreak, habitID
 }
 
 func (h *Handler) handleUpdateReward(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +139,8 @@ func achievementErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, service.ErrAchievementTypeInvalid):
 		return "条件を選んでください"
+	case errors.Is(err, service.ErrHabitNotFound):
+		return "この習慣はすでに削除されています"
 	case errors.Is(err, service.ErrTargetOutOfRange):
 		return "1〜9999の整数を入力してください"
 	case errors.Is(err, service.ErrTargetAlreadyReached):

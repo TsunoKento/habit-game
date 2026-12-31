@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"habit-game/internal/model"
 )
@@ -17,6 +18,11 @@ var ErrAchievementNotFound = errors.New("achievement not found")
 // unachieved achievement.
 var ErrAlreadyAchieved = errors.New("achievement is already achieved")
 
+// shownCondition leaves out the unachieved achievements of deleted habits. No
+// page shows them any more, so changing one is reported as not found.
+const shownCondition = `(achieved_at IS NOT NULL OR habit_id IS NULL
+	OR EXISTS (SELECT 1 FROM habits WHERE habits.id = habit_id AND deleted_at IS NULL))`
+
 type SQLiteAchievementRepository struct {
 	db *sql.DB
 }
@@ -25,10 +31,12 @@ func NewSQLiteAchievementRepository(db *sql.DB) *SQLiteAchievementRepository {
 	return &SQLiteAchievementRepository{db: db}
 }
 
-// Create adds an unachieved achievement for reaching the total level target.
-func (r *SQLiteAchievementRepository) Create(ctx context.Context, target int, reward string) error {
+// Create adds an unachieved achievement with the type, habit, target and
+// reward of a.
+func (r *SQLiteAchievementRepository) Create(ctx context.Context, a model.Achievement) error {
 	if _, err := r.db.ExecContext(ctx,
-		`INSERT INTO achievements (type, target, reward) VALUES ('level', ?, ?)`, target, reward,
+		`INSERT INTO achievements (type, habit_id, target, reward) VALUES (?, NULLIF(?, 0), ?, ?)`,
+		a.Type, a.HabitID, a.Target, a.Reward,
 	); err != nil {
 		return fmt.Errorf("insert achievement: %w", err)
 	}
@@ -36,27 +44,24 @@ func (r *SQLiteAchievementRepository) Create(ctx context.Context, target int, re
 }
 
 // FindUnachieved returns the unachieved achievements in the order they were
-// added.
+// added, without those of deleted habits.
 func (r *SQLiteAchievementRepository) FindUnachieved(ctx context.Context) ([]model.Achievement, error) {
-	return r.find(ctx, `
-		SELECT id, target, reward, achieved_at FROM achievements
-		WHERE achieved_at IS NULL
-		ORDER BY id
-	`)
+	return r.find(ctx, `WHERE a.achieved_at IS NULL AND h.deleted_at IS NULL ORDER BY a.id`)
 }
 
 // FindAchieved returns the achieved achievements, most recently achieved
 // first.
 func (r *SQLiteAchievementRepository) FindAchieved(ctx context.Context) ([]model.Achievement, error) {
-	return r.find(ctx, `
-		SELECT id, target, reward, achieved_at FROM achievements
-		WHERE achieved_at IS NOT NULL
-		ORDER BY achieved_at DESC, id DESC
-	`)
+	return r.find(ctx, `WHERE a.achieved_at IS NOT NULL ORDER BY a.achieved_at DESC, a.id DESC`)
 }
 
-func (r *SQLiteAchievementRepository) find(ctx context.Context, query string) ([]model.Achievement, error) {
-	rows, err := r.db.QueryContext(ctx, query)
+// find returns the achievements (a) with their habits (h) that the given
+// WHERE and ORDER BY clauses select.
+func (r *SQLiteAchievementRepository) find(ctx context.Context, clauses string) ([]model.Achievement, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT a.id, a.type, COALESCE(a.habit_id, 0), COALESCE(h.name, ''), a.target, a.reward, a.achieved_at
+		FROM achievements a LEFT JOIN habits h ON h.id = a.habit_id
+	`+clauses)
 	if err != nil {
 		return nil, fmt.Errorf("find achievements: %w", err)
 	}
@@ -66,7 +71,7 @@ func (r *SQLiteAchievementRepository) find(ctx context.Context, query string) ([
 	for rows.Next() {
 		var a model.Achievement
 		var achievedAt sql.NullTime
-		if err := rows.Scan(&a.ID, &a.Target, &a.Reward, &achievedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Type, &a.HabitID, &a.HabitName, &a.Target, &a.Reward, &achievedAt); err != nil {
 			return nil, fmt.Errorf("scan achievement: %w", err)
 		}
 		a.AchievedAt = achievedAt.Time
@@ -81,7 +86,7 @@ func (r *SQLiteAchievementRepository) find(ctx context.Context, query string) ([
 // UpdateReward changes the reward of an unachieved achievement.
 func (r *SQLiteAchievementRepository) UpdateReward(ctx context.Context, id int64, reward string) error {
 	result, err := r.db.ExecContext(ctx,
-		`UPDATE achievements SET reward = ? WHERE id = ? AND achieved_at IS NULL`, reward, id,
+		`UPDATE achievements SET reward = ? WHERE id = ? AND achieved_at IS NULL AND `+shownCondition, reward, id,
 	)
 	if err != nil {
 		return fmt.Errorf("update reward: %w", err)
@@ -101,7 +106,7 @@ func (r *SQLiteAchievementRepository) UpdateReward(ctx context.Context, id int64
 func (r *SQLiteAchievementRepository) RequireUnachieved(ctx context.Context, id int64) error {
 	var achieved bool
 	err := r.db.QueryRowContext(ctx,
-		`SELECT achieved_at IS NOT NULL FROM achievements WHERE id = ?`, id,
+		`SELECT achieved_at IS NOT NULL FROM achievements WHERE id = ? AND `+shownCondition, id,
 	).Scan(&achieved)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -116,7 +121,7 @@ func (r *SQLiteAchievementRepository) RequireUnachieved(ctx context.Context, id 
 
 // Delete removes the achievement, whether achieved or not.
 func (r *SQLiteAchievementRepository) Delete(ctx context.Context, id int64) error {
-	result, err := r.db.ExecContext(ctx, `DELETE FROM achievements WHERE id = ?`, id)
+	result, err := r.db.ExecContext(ctx, `DELETE FROM achievements WHERE id = ? AND `+shownCondition, id)
 	if err != nil {
 		return fmt.Errorf("delete achievement %d: %w", id, err)
 	}
@@ -130,30 +135,20 @@ func (r *SQLiteAchievementRepository) Delete(ctx context.Context, id int64) erro
 	return nil
 }
 
-// AchieveLevel marks the unachieved achievements whose target is at most the
-// given total level as achieved now, and returns their ids in no particular
-// order.
-func (r *SQLiteAchievementRepository) AchieveLevel(ctx context.Context, level int) ([]int64, error) {
-	rows, err := r.db.QueryContext(ctx, `
+// Achieve marks the unachieved achievements among ids as achieved now.
+func (r *SQLiteAchievementRepository) Achieve(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	if _, err := r.db.ExecContext(ctx, `
 		UPDATE achievements SET achieved_at = CURRENT_TIMESTAMP
-		WHERE type = 'level' AND achieved_at IS NULL AND target <= ?
-		RETURNING id
-	`, level)
-	if err != nil {
-		return nil, fmt.Errorf("achieve level %d: %w", level, err)
+		WHERE achieved_at IS NULL AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+	`, args...); err != nil {
+		return fmt.Errorf("achieve achievements %v: %w", ids, err)
 	}
-	defer rows.Close()
-
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan achieved id: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate achieved ids: %w", err)
-	}
-	return ids, nil
+	return nil
 }

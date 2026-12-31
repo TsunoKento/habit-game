@@ -19,12 +19,19 @@ import (
 type achievementServiceStub struct {
 	list  model.AchievementList
 	err   error
-	addFn func(ctx context.Context, typ string, target int, reward string) error
+	addFn func(ctx context.Context, a model.Achievement) error
 
 	updateRewardFn func(ctx context.Context, id int64, reward string) error
 	deleteFn       func(ctx context.Context, id int64) error
 
 	achieveReachedFn func(ctx context.Context) ([]int64, error)
+
+	// unachievedCounts is what CountUnachievedByHabit returns.
+	unachievedCounts map[int64]int
+}
+
+func (s achievementServiceStub) CountUnachievedByHabit(context.Context) (map[int64]int, error) {
+	return s.unachievedCounts, s.err
 }
 
 func (s achievementServiceStub) FindAchieved(context.Context, []int64) ([]model.Achievement, error) {
@@ -46,8 +53,8 @@ func (s achievementServiceStub) UpdateReward(ctx context.Context, id int64, rewa
 	return s.updateRewardFn(ctx, id, reward)
 }
 
-func (s achievementServiceStub) Add(ctx context.Context, typ string, target int, reward string) error {
-	return s.addFn(ctx, typ, target, reward)
+func (s achievementServiceStub) Add(ctx context.Context, a model.Achievement) error {
+	return s.addFn(ctx, a)
 }
 
 func (s achievementServiceStub) List(context.Context) (*model.AchievementList, error) {
@@ -76,14 +83,13 @@ func TestGetDashboard_HasAchievementsLink(t *testing.T) {
 
 func TestGetAchievements_ShowsUnachievedThenAchieved(t *testing.T) {
 	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
-		Level: 12,
 		Unachieved: []model.Achievement{
-			{ID: 1, Target: 100, Reward: "旅行に行く"},
-			{ID: 3, Target: 20},
+			{ID: 1, Type: model.AchievementTypeLevel, Target: 100, Reward: "旅行に行く", Current: 12},
+			{ID: 3, Type: model.AchievementTypeStreak, HabitName: "早起き", Target: 30, Current: 5},
 		},
 		Achieved: []model.Achievement{
 			{ID: 4, Target: 10, Reward: "新しい本を買う", AchievedDate: "2026-03-12"},
-			{ID: 2, Target: 5, AchievedDate: "2026-02-01"},
+			{ID: 2, Type: model.AchievementTypeStreak, HabitName: "運動", Target: 7, AchievedDate: "2026-02-01"},
 		},
 	}})
 
@@ -93,10 +99,10 @@ func TestGetAchievements_ShowsUnachievedThenAchieved(t *testing.T) {
 		`href="/"`,
 		"未達成",
 		"総合 Lv.100 に到達", "現在 Lv.12", `value="旅行に行く"`,
-		"総合 Lv.20 に到達", "現在 Lv.12",
+		"「早起き」を30日連続で達成", "現在 5日連続",
 		"達成済み",
 		"総合 Lv.10 に到達", "報酬: 新しい本を買う", "2026-03-12 に達成",
-		"総合 Lv.5 に到達", "2026-02-01 に達成",
+		"「運動」を7日連続で達成", "2026-02-01 に達成",
 	)
 }
 
@@ -133,35 +139,47 @@ func TestGetAchievements_Returns500WhenServiceFails(t *testing.T) {
 }
 
 func TestGetAchievements_HasAddForm(t *testing.T) {
-	body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements")
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Habits: []model.Habit{{ID: 1, Name: "早起き"}, {ID: 3, Name: "運動"}},
+	}})
+
+	body := getBody(t, h, "/achievements")
 
 	assertInOrder(t, body,
 		`<form class="add-form" method="post" action="/achievements"`,
 		`name="type"`, `<option value="level">総合レベル</option>`,
+		`<option value="streak:1">「早起き」の連続日数</option>`, `<option value="streak:3">「運動」の連続日数</option>`,
 		`name="target"`, `name="reward"`, `<button class="primary-btn" type="submit">追加</button>`)
 }
 
 func TestPostAchievements_AddsAndRedirects(t *testing.T) {
-	var gotType, gotReward string
-	var gotTarget int
-	h := newAchievementHandler(achievementServiceStub{
-		addFn: func(_ context.Context, typ string, target int, reward string) error {
-			gotType, gotTarget, gotReward = typ, target, reward
-			return nil
-		},
-	})
+	tests := []struct {
+		typ  string // as submitted by the form
+		want model.Achievement
+	}{
+		{"level", model.Achievement{Type: "level", Target: 100, Reward: "旅行に行く"}},
+		{"streak:3", model.Achievement{Type: "streak", HabitID: 3, Target: 100, Reward: "旅行に行く"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			var got model.Achievement
+			h := newAchievementHandler(achievementServiceStub{
+				addFn: func(_ context.Context, a model.Achievement) error { got = a; return nil },
+			})
 
-	w := postForm(h, "/achievements", "type=level&target=100&reward=旅行に行く")
+			w := postForm(h, "/achievements", "type="+tt.typ+"&target=100&reward=旅行に行く")
 
-	assertRedirect(t, w, "/achievements?notice=added")
-	if gotType != "level" || gotTarget != 100 || gotReward != "旅行に行く" {
-		t.Errorf("Add called with (%q, %d, %q), want (level, 100, 旅行に行く)", gotType, gotTarget, gotReward)
+			assertRedirect(t, w, "/achievements?notice=added")
+			if got != tt.want {
+				t.Errorf("Add called with %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 
 func TestPostAchievements_ErrorStatus(t *testing.T) {
 	h := newAchievementHandler(achievementServiceStub{
-		addFn: func(context.Context, string, int, string) error { return errors.New("db down") },
+		addFn: func(context.Context, model.Achievement) error { return errors.New("db down") },
 	})
 
 	if w := postForm(h, "/achievements", "type=level&target=100"); w.Code != http.StatusInternalServerError {
@@ -196,6 +214,8 @@ func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
 	}{
 		{"条件", &service.AchievementInputError{Type: service.ErrAchievementTypeInvalid},
 			[]string{typeInput, "条件を選んでください", targetInput}},
+		{"削除された習慣", &service.AchievementInputError{Type: service.ErrHabitNotFound},
+			[]string{typeInput, "この習慣はすでに削除されています", targetInput}},
 		{"目標値の範囲", &service.AchievementInputError{Target: service.ErrTargetOutOfRange},
 			[]string{targetInput, "1〜9999の整数を入力してください", rewardInput}},
 		{"達成済みの目標値", &service.AchievementInputError{Target: service.ErrTargetAlreadyReached},
@@ -207,7 +227,7 @@ func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newAchievementHandler(achievementServiceStub{
 				list:  model.AchievementList{Unachieved: []model.Achievement{{ID: 1, Target: 77}}},
-				addFn: func(context.Context, string, int, string) error { return tt.err },
+				addFn: func(context.Context, model.Achievement) error { return tt.err },
 			})
 
 			w := postForm(h, "/achievements", "type=level&target=abc&reward=旅行に行く")
@@ -225,13 +245,73 @@ func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
 	}
 }
 
+func TestPostAchievements_KeepsSelectedTypeOnError(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		list: model.AchievementList{Habits: []model.Habit{{ID: 1, Name: "早起き"}, {ID: 3, Name: "運動"}}},
+		addFn: func(context.Context, model.Achievement) error {
+			return &service.AchievementInputError{Target: service.ErrTargetOutOfRange}
+		},
+	})
+
+	body := postForm(h, "/achievements", "type=streak:3&target=0").Body.String()
+
+	if !strings.Contains(body, `<option value="streak:3" selected>`) {
+		t.Error("the submitted condition is not selected")
+	}
+	if n := strings.Count(body, " selected>"); n != 1 {
+		t.Errorf("%d options are selected, want 1", n)
+	}
+}
+
+func TestPostAchievements_AsksToChooseAgainWhenTypeIsNotAnOption(t *testing.T) {
+	const chooseOption = `<option value="" selected disabled>選んでください</option>`
+	h, conn := newAppHandler(t, nil)
+	execSQL(t, conn, `UPDATE habits SET deleted_at = '2026-01-01 00:00:00' WHERE id = 1`)
+
+	tests := []struct {
+		name     string
+		typeForm string
+		wantMsg  string
+	}{
+		{"削除された習慣", "type=streak:1&", "この習慣はすでに削除されています"},
+		{"不正な値", "type=exp&", "条件を選んでください"},
+		// 選び直さずに送信すると、disabled の項目の値は送られない。
+		{"選び直していない", "", "条件を選んでください"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := postForm(h, "/achievements", tt.typeForm+"target=30&reward=旅行に行く")
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected status 200, got %d", w.Code)
+			}
+			body := w.Body.String()
+			assertInOrder(t, body, `name="type"`, chooseOption, `<option value="level">`, tt.wantMsg,
+				`name="target" value="30"`, `name="reward" value="旅行に行く"`)
+			if n := strings.Count(body, " selected"); n != 1 {
+				t.Errorf("%d options are selected, want 1", n)
+			}
+			var count int
+			if err := conn.QueryRow(`SELECT COUNT(*) FROM achievements`).Scan(&count); err != nil {
+				t.Fatalf("count achievements: %v", err)
+			}
+			if count != 0 {
+				t.Errorf("%d achievements added, want none", count)
+			}
+		})
+	}
+	if strings.Contains(getBody(t, h, "/achievements"), chooseOption) {
+		t.Error("the page asks to choose again before anything was submitted")
+	}
+}
+
 func TestPostAchievements_TreatsNonIntegerTargetAsOutOfRange(t *testing.T) {
 	for _, target := range []string{"", "abc", "1.5", "99999999999999999999"} {
 		t.Run(target, func(t *testing.T) {
 			var got int
 			h := newAchievementHandler(achievementServiceStub{
-				addFn: func(_ context.Context, _ string, target int, _ string) error {
-					got = target
+				addFn: func(_ context.Context, a model.Achievement) error {
+					got = a.Target
 					return &service.AchievementInputError{Target: service.ErrTargetOutOfRange}
 				},
 			})
