@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -140,7 +141,7 @@ func (s *AchievementService) Delete(ctx context.Context, id int64) error {
 }
 
 // AchieveReached marks every unachieved achievement whose condition is met now
-// as achieved, and returns their ids. It is called after a completion is
+// as achieved, and returns their ids in ascending order. It is called after a completion is
 // recorded; achievements missed by an earlier failure are included.
 func (s *AchievementService) AchieveReached(ctx context.Context) ([]int64, error) {
 	exp, err := s.exp.Calculate(ctx)
@@ -151,7 +152,20 @@ func (s *AchievementService) AchieveReached(ctx context.Context) ([]int64, error
 	if err != nil {
 		return nil, fmt.Errorf("achieve level: %w", err)
 	}
+	slices.Sort(ids)
 	return ids, nil
+}
+
+// FindAchieved returns the achieved achievements among ids, most recently
+// achieved first. Unknown and unachieved ids are left out.
+func (s *AchievementService) FindAchieved(ctx context.Context, ids []int64) ([]model.Achievement, error) {
+	achieved, err := s.repo.FindAchieved(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find achieved: %w", err)
+	}
+	return slices.DeleteFunc(achieved, func(a model.Achievement) bool {
+		return !slices.Contains(ids, a.ID)
+	}), nil
 }
 
 // normalizeReward trims surrounding whitespace and validates the length.

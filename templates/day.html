@@ -96,11 +96,15 @@
       outline-offset: 2px;
     }
 
+    .notice,
     .error {
       font-size: 0.75rem;
       font-weight: 700;
-      color: #dc2626;
       padding: 12px 0 0;
+    }
+
+    .error {
+      color: #dc2626;
     }
 
     .empty {
@@ -117,6 +121,7 @@
   </header>
 
   <main>
+    {{range .Achieved}}<p class="notice" role="status">実績を達成しました: {{.Title}}{{with .Reward}}（報酬: {{.}}）{{end}}</p>{{end}}
     {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
     {{if .Habits}}
     <ul class="habit-list">

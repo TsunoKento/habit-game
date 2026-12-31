@@ -364,7 +364,15 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	achieved, err := h.justAchieved(r)
+	if err != nil {
+		log.Printf("find just achieved error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
 	data := model.DashboardData{
+		Achieved:   achieved,
 		Today:      formatDate(time.Now()),
 		TotalLevel: expResult.Level,
 		TotalExp:   expResult.TotalExp,
@@ -388,12 +396,13 @@ func (h *Handler) redirectAfterDoneChange(w http.ResponseWriter, r *http.Request
 	switch {
 	case err == nil:
 		// The record stays even if this fails: the next done judges again.
-		if _, err := h.achievementService.AchieveReached(r.Context()); err != nil {
+		ids, err := h.achievementService.AchieveReached(r.Context())
+		if err != nil {
 			log.Printf("achieve reached achievements error: %v", err)
 			http.Error(w, "failed to update achievements", http.StatusInternalServerError)
 			return
 		}
-		http.Redirect(w, r, page, http.StatusSeeOther)
+		http.Redirect(w, r, page+achievedQuery(ids), http.StatusSeeOther)
 	case errors.Is(err, service.ErrHabitNotFound):
 		http.Redirect(w, r, page+"?error=habit-deleted", http.StatusSeeOther)
 	default:
@@ -496,7 +505,15 @@ func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	achieved, err := h.justAchieved(r)
+	if err != nil {
+		log.Printf("find just achieved error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
 	data := model.DayData{
+		Achieved: achieved,
 		Date:     formatDate(date),
 		DateKey:  date.Format(time.DateOnly),
 		MonthKey: date.Format(service.MonthLayout),

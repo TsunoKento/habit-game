@@ -318,3 +318,25 @@ func TestAchievementService_AchieveReached_ReturnsErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestAchievementService_FindAchieved_ReturnsOnlyGivenAchievedOnes(t *testing.T) {
+	repo := &achievementRepositoryMock{
+		unachieved: []model.Achievement{{ID: 1, Target: 100}},
+		achieved:   []model.Achievement{{ID: 5, Target: 13}, {ID: 4, Target: 9}, {ID: 2, Target: 12}},
+	}
+	svc := service.NewAchievementService(repo, expCalculatorMock{level: 13})
+
+	got, err := svc.FindAchieved(context.Background(), []int64{1, 2, 5, 99})
+
+	if err != nil {
+		t.Fatalf("FindAchieved: %v", err)
+	}
+	if want := []model.Achievement{{ID: 5, Target: 13}, {ID: 2, Target: 12}}; !slices.Equal(got, want) {
+		t.Errorf("FindAchieved = %+v, want %+v", got, want)
+	}
+
+	repo.err = errors.New("db down")
+	if _, err := svc.FindAchieved(context.Background(), []int64{2}); !errors.Is(err, repo.err) {
+		t.Errorf("FindAchieved error = %v, want %v", err, repo.err)
+	}
+}

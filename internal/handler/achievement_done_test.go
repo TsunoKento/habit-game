@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"html/template"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,5 +89,76 @@ func TestPostDone_AchievesReachedAchievements(t *testing.T) {
 				t.Errorf("Lv.3 achieved on %q, want it unachieved", got)
 			}
 		})
+	}
+}
+
+func TestPostDone_ShowsAchievedAchievementsOnTheNextPage(t *testing.T) {
+	tests := []struct {
+		path         string
+		wantLocation string
+	}{
+		{"/habits/1/done", "/?achieved=1,2"},
+		{"/days/2026-01-05/habits/1/done", "/days/2026-01-05?achieved=1,2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			h, conn := newAppHandler(t, nil)
+			execSQL(t, conn, `
+				INSERT INTO daily_records (habit_id, date, exp_earned) VALUES (2, '2026-01-01', 67);
+				INSERT INTO achievements (id, type, target, reward) VALUES
+					(1, 'level', 2, '寿司を食べに行く'), (2, 'level', 2, ''), (3, 'level', 9, '旅行')`)
+
+			w := postForm(h, tt.path, "")
+
+			assertRedirect(t, w, tt.wantLocation)
+			body := getBody(t, h, tt.wantLocation)
+			assertInOrder(t, body, "<main>",
+				`>実績を達成しました: 総合 Lv.2 に到達</p>`,
+				`>実績を達成しました: 総合 Lv.2 に到達（報酬: 寿司を食べに行く）</p>`)
+			if n := strings.Count(body, "実績を達成しました"); n != 2 {
+				t.Errorf("%d achievements are shown, want 2", n)
+			}
+		})
+	}
+}
+
+func TestAchievedParam_IgnoresInvalidIDs(t *testing.T) {
+	h, conn := newAppHandler(t, nil)
+	execSQL(t, conn, `INSERT INTO achievements (id, type, target, reward, achieved_at) VALUES
+		(1, 'level', 2, '', '2026-01-01 00:00:00'), (3, 'level', 9, '', NULL)`)
+
+	tests := []struct {
+		achieved  string
+		wantCount int
+	}{
+		{"3", 0},
+		{"99", 0},
+		{"abc", 0},
+		{"", 0},
+		{"abc,,3,99,1", 1},
+	}
+	for _, page := range []string{"/", "/days/2026-01-05"} {
+		for _, tt := range tests {
+			t.Run(page+" "+tt.achieved, func(t *testing.T) {
+				body := getBody(t, h, page+"?achieved="+tt.achieved)
+
+				if n := strings.Count(body, "実績を達成しました"); n != tt.wantCount {
+					t.Errorf("%d achievements are shown, want %d", n, tt.wantCount)
+				}
+			})
+		}
+	}
+}
+
+func TestAchievedParam_Returns500WhenServiceFails(t *testing.T) {
+	h, conn := newAppHandler(t, nil)
+	execSQL(t, conn, `DROP TABLE achievements`)
+
+	for _, page := range []string{"/", "/days/2026-01-05"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, page+"?achieved=1", nil))
+		if w.Code != http.StatusInternalServerError {
+			t.Errorf("%s: expected status 500, got %d", page, w.Code)
+		}
 	}
 }

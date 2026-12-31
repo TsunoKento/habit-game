@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"habit-game/internal/model"
 	"habit-game/internal/service"
@@ -17,6 +18,7 @@ type AchievementService interface {
 	UpdateReward(ctx context.Context, id int64, reward string) error
 	Delete(ctx context.Context, id int64) error
 	AchieveReached(ctx context.Context) ([]int64, error)
+	FindAchieved(ctx context.Context, ids []int64) ([]model.Achievement, error)
 }
 
 // achievementsErrors maps the error query parameter of /achievements to the
@@ -141,4 +143,32 @@ func (h *Handler) renderAchievements(w http.ResponseWriter, r *http.Request, dat
 	}
 	data.AchievementList = *list
 	render(w, h.achievementsTmpl, data)
+}
+
+// achievedQuery returns the query string that makes the page after done show
+// the achievements it achieved, or "" if there are none.
+func achievedQuery(ids []int64) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	values := make([]string, len(ids))
+	for i, id := range ids {
+		values[i] = strconv.FormatInt(id, 10)
+	}
+	return "?achieved=" + strings.Join(values, ",")
+}
+
+// justAchieved returns the achievements named by the query string that
+// achievedQuery made. Values that are not achieved achievements are ignored.
+func (h *Handler) justAchieved(r *http.Request) ([]model.Achievement, error) {
+	var ids []int64
+	for value := range strings.SplitSeq(r.URL.Query().Get("achieved"), ",") {
+		if id, err := strconv.ParseInt(value, 10, 64); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return h.achievementService.FindAchieved(r.Context(), ids)
 }

@@ -12,6 +12,8 @@ type DashboardData struct {
 	TotalLevel int
 	TotalExp   int
 	Habits     []HabitCard
+	// Achieved are the achievements just achieved, shown above the habit list.
+	Achieved []Achievement
 	// Error is shown above the habit list, e.g. after trying to mark a
 	// deleted habit as done from a page opened before it was deleted.
 	Error string
@@ -23,6 +25,8 @@ type DayData struct {
 	DateKey  string // URL 用（例: 2026-03-20）
 	MonthKey string // 履歴に戻るリンク用（例: 2026-03）
 	Habits   []HabitCard
+	// Achieved are the achievements just achieved, shown above the habit list.
+	Achieved []Achievement
 	// Error is shown above the habit list, e.g. after trying to mark a
 	// deleted habit as done from a page opened before it was deleted.
 	Error string

@@ -27,6 +27,10 @@ type achievementServiceStub struct {
 	achieveReachedFn func(ctx context.Context) ([]int64, error)
 }
 
+func (s achievementServiceStub) FindAchieved(context.Context, []int64) ([]model.Achievement, error) {
+	return nil, nil
+}
+
 func (s achievementServiceStub) AchieveReached(ctx context.Context) ([]int64, error) {
 	if s.achieveReachedFn != nil {
 		return s.achieveReachedFn(ctx)
