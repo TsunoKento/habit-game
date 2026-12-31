@@ -26,8 +26,10 @@ var achievementsErrors = map[string]string{
 }
 
 func (h *Handler) handleAchievements(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
 	h.renderAchievements(w, r, model.AchievementsData{
-		Error: achievementsErrors[r.URL.Query().Get("error")],
+		Notice: notices[query.Get("notice")],
+		Error:  achievementsErrors[query.Get("error")],
 	})
 }
 

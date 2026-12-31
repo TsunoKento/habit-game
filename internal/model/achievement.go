@@ -30,6 +30,8 @@ type AchievementList struct {
 type AchievementsData struct {
 	AchievementList
 
+	// Notice is the message shown after a successful action, e.g. "追加しました".
+	Notice string
 	// Error is shown at the top when it belongs to no input, e.g. the
 	// achievement to delete was already deleted.
 	Error string

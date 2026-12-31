@@ -101,9 +101,10 @@ func New(d Deps) http.Handler {
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
-// settingsNotices maps the notice query parameter that a successful settings
-// action redirects with to the message shown at the top of the settings page.
-var settingsNotices = map[string]string{
+// notices maps the notice query parameter that a successful action on the
+// settings or achievements page redirects with to the message shown at the
+// top of that page.
+var notices = map[string]string{
 	"added":       "追加しました",
 	"deleted":     "削除しました",
 	"saved":       "保存しました",
@@ -131,7 +132,7 @@ func redirectIfHabitsChanged(w http.ResponseWriter, r *http.Request, err error) 
 func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	h.renderCurrentSettings(w, r, model.SettingsData{
-		Notice: settingsNotices[query.Get("notice")],
+		Notice: notices[query.Get("notice")],
 		Error:  settingsErrors[query.Get("error")],
 	})
 }

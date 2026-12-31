@@ -56,11 +56,15 @@
       padding: 16px 0 8px;
     }
 
+    .notice,
     .error {
       font-size: 0.75rem;
       font-weight: 700;
-      color: #dc2626;
       padding: 12px 0 0;
+    }
+
+    .error {
+      color: #dc2626;
     }
 
     .text-btn {
@@ -199,6 +203,7 @@
   </header>
 
   <main>
+    {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
     {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
     <p class="section-title">未達成</p>
     {{range .Unachieved}}

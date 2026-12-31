@@ -378,3 +378,31 @@ func TestPostAchievementDelete_ReturnsBadRequestForInvalidID(t *testing.T) {
 		t.Errorf("expected status 400, got %d", w.Code)
 	}
 }
+
+func TestGetAchievements_ShowsNoticeAtTheTop(t *testing.T) {
+	tests := []struct {
+		notice  string
+		wantMsg string
+	}{
+		{"added", "追加しました"},
+		{"saved", "保存しました"},
+		{"deleted", "削除しました"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.notice, func(t *testing.T) {
+			body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements?notice="+tt.notice)
+
+			assertInOrder(t, body, "<main>", `role="status">`+tt.wantMsg, "未達成")
+		})
+	}
+}
+
+func TestGetAchievements_IgnoresUnknownMessageKeys(t *testing.T) {
+	body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements?notice=foo&error=<script>")
+
+	for _, unwanted := range []string{`role="status"`, `role="alert"`, "<script>"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("body contains %q", unwanted)
+		}
+	}
+}
