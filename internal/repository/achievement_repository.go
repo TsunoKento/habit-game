@@ -38,25 +38,22 @@ func (r *SQLiteAchievementRepository) Create(ctx context.Context, target int, re
 // FindUnachieved returns the unachieved achievements in the order they were
 // added.
 func (r *SQLiteAchievementRepository) FindUnachieved(ctx context.Context) ([]model.Achievement, error) {
-	return r.find(ctx, `
-		SELECT id, target, reward, achieved_at FROM achievements
-		WHERE achieved_at IS NULL
-		ORDER BY id
-	`)
+	return r.find(ctx, `WHERE a.achieved_at IS NULL ORDER BY a.id`)
 }
 
 // FindAchieved returns the achieved achievements, most recently achieved
 // first.
 func (r *SQLiteAchievementRepository) FindAchieved(ctx context.Context) ([]model.Achievement, error) {
-	return r.find(ctx, `
-		SELECT id, target, reward, achieved_at FROM achievements
-		WHERE achieved_at IS NOT NULL
-		ORDER BY achieved_at DESC, id DESC
-	`)
+	return r.find(ctx, `WHERE a.achieved_at IS NOT NULL ORDER BY a.achieved_at DESC, a.id DESC`)
 }
 
-func (r *SQLiteAchievementRepository) find(ctx context.Context, query string) ([]model.Achievement, error) {
-	rows, err := r.db.QueryContext(ctx, query)
+// find returns the achievements (a) with their habits (h) that the given
+// WHERE and ORDER BY clauses select.
+func (r *SQLiteAchievementRepository) find(ctx context.Context, clauses string) ([]model.Achievement, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT a.id, a.type, COALESCE(a.habit_id, 0), COALESCE(h.name, ''), a.target, a.reward, a.achieved_at
+		FROM achievements a LEFT JOIN habits h ON h.id = a.habit_id
+	`+clauses)
 	if err != nil {
 		return nil, fmt.Errorf("find achievements: %w", err)
 	}
@@ -66,7 +63,7 @@ func (r *SQLiteAchievementRepository) find(ctx context.Context, query string) ([
 	for rows.Next() {
 		var a model.Achievement
 		var achievedAt sql.NullTime
-		if err := rows.Scan(&a.ID, &a.Target, &a.Reward, &achievedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Type, &a.HabitID, &a.HabitName, &a.Target, &a.Reward, &achievedAt); err != nil {
 			return nil, fmt.Errorf("scan achievement: %w", err)
 		}
 		a.AchievedAt = achievedAt.Time

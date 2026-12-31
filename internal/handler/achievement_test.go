@@ -76,14 +76,13 @@ func TestGetDashboard_HasAchievementsLink(t *testing.T) {
 
 func TestGetAchievements_ShowsUnachievedThenAchieved(t *testing.T) {
 	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
-		Level: 12,
 		Unachieved: []model.Achievement{
-			{ID: 1, Target: 100, Reward: "旅行に行く"},
-			{ID: 3, Target: 20},
+			{ID: 1, Type: model.AchievementTypeLevel, Target: 100, Reward: "旅行に行く", Current: 12},
+			{ID: 3, Type: model.AchievementTypeStreak, HabitName: "早起き", Target: 30, Current: 5},
 		},
 		Achieved: []model.Achievement{
 			{ID: 4, Target: 10, Reward: "新しい本を買う", AchievedDate: "2026-03-12"},
-			{ID: 2, Target: 5, AchievedDate: "2026-02-01"},
+			{ID: 2, Type: model.AchievementTypeStreak, HabitName: "運動", Target: 7, AchievedDate: "2026-02-01"},
 		},
 	}})
 
@@ -93,10 +92,10 @@ func TestGetAchievements_ShowsUnachievedThenAchieved(t *testing.T) {
 		`href="/"`,
 		"未達成",
 		"総合 Lv.100 に到達", "現在 Lv.12", `value="旅行に行く"`,
-		"総合 Lv.20 に到達", "現在 Lv.12",
+		"「早起き」を30日連続で達成", "現在 5日連続",
 		"達成済み",
 		"総合 Lv.10 に到達", "報酬: 新しい本を買う", "2026-03-12 に達成",
-		"総合 Lv.5 に到達", "2026-02-01 に達成",
+		"「運動」を7日連続で達成", "2026-02-01 に達成",
 	)
 }
 

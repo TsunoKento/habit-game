@@ -53,7 +53,10 @@ func TestAchievementRepository_FindUnachieved_ReturnsOldestFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindUnachieved: %v", err)
 	}
-	want := []model.Achievement{{ID: 1, Target: 50, Reward: "旅行"}, {ID: 3, Target: 20}}
+	want := []model.Achievement{
+		{ID: 1, Type: model.AchievementTypeLevel, Target: 50, Reward: "旅行"},
+		{ID: 3, Type: model.AchievementTypeLevel, Target: 20},
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("FindUnachieved = %+v, want %+v", got, want)
 	}
@@ -84,6 +87,35 @@ func TestAchievementRepository_FindAchieved_ReturnsNewestFirst(t *testing.T) {
 	}
 }
 
+func TestAchievementRepository_Find_ReturnsCurrentHabitNameOfStreaks(t *testing.T) {
+	repo, conn := newAchievementRepository(t)
+	mustExec(t, conn, `
+		INSERT INTO achievements (id, type, habit_id, target, reward, achieved_at) VALUES
+			(1, 'streak', 1, 30, '', NULL),
+			(2, 'streak', 1, 7, '', '2026-01-01 00:00:00');
+		UPDATE habits SET name = '朝活' WHERE id = 1`)
+	ctx := context.Background()
+
+	unachieved, err := repo.FindUnachieved(ctx)
+	if err != nil {
+		t.Fatalf("FindUnachieved: %v", err)
+	}
+	achieved, err := repo.FindAchieved(ctx)
+	if err != nil {
+		t.Fatalf("FindAchieved: %v", err)
+	}
+
+	got := append(unachieved, achieved...)
+	if len(got) != 2 {
+		t.Fatalf("got %+v, want two achievements", got)
+	}
+	for _, a := range got {
+		if a.Type != model.AchievementTypeStreak || a.HabitID != 1 || a.HabitName != "朝活" {
+			t.Errorf("achievement %d = %+v, want a streak of habit 1 named 朝活", a.ID, a)
+		}
+	}
+}
+
 func TestAchievementRepository_Create_AddsUnachievedAchievement(t *testing.T) {
 	repo, _ := newAchievementRepository(t)
 	ctx := context.Background()
@@ -96,7 +128,7 @@ func TestAchievementRepository_Create_AddsUnachievedAchievement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindUnachieved: %v", err)
 	}
-	want := []model.Achievement{{ID: 1, Target: 100, Reward: "旅行に行く"}}
+	want := []model.Achievement{{ID: 1, Type: model.AchievementTypeLevel, Target: 100, Reward: "旅行に行く"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("FindUnachieved = %+v, want %+v", got, want)
 	}

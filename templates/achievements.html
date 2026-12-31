@@ -228,7 +228,7 @@
           <button class="text-btn" type="submit" onclick="return confirm('「{{.Title}}」を削除しますか？')">削除</button>
         </form>
       </div>
-      <p class="achievement-meta">現在 Lv.{{$.Level}}</p>
+      <p class="achievement-meta">現在 {{.CurrentText}}</p>
       {{$failed := eq .ID $.EditedID}}
       <form class="reward-form" method="post" action="/achievements/{{.ID}}/reward" novalidate>
         <span class="reward-label">報酬</span>
