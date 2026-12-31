@@ -16,6 +16,23 @@ type achievementRepositoryMock struct {
 	achieved   []model.Achievement
 	err        error
 	created    []model.Achievement
+
+	// statusErr is what RequireUnachieved reports.
+	statusErr error
+	// rewards are the updated rewards, keyed by achievement id.
+	rewards map[int64]string
+}
+
+func (m *achievementRepositoryMock) RequireUnachieved(context.Context, int64) error {
+	return m.statusErr
+}
+
+func (m *achievementRepositoryMock) UpdateReward(_ context.Context, id int64, reward string) error {
+	if m.rewards == nil {
+		m.rewards = map[int64]string{}
+	}
+	m.rewards[id] = reward
+	return m.err
 }
 
 func (m *achievementRepositoryMock) Create(_ context.Context, target int, reward string) error {
@@ -196,5 +213,47 @@ func TestAchievementService_Add_ReturnsLevelError(t *testing.T) {
 
 	if err := svc.Add(context.Background(), service.AchievementTypeLevel, 100, ""); !errors.Is(err, wantErr) {
 		t.Errorf("Add error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestAchievementService_UpdateReward(t *testing.T) {
+	repo := &achievementRepositoryMock{}
+	svc := service.NewAchievementService(repo, expCalculatorMock{level: 12})
+
+	if err := svc.UpdateReward(context.Background(), 3, "　旅行に行く "); err != nil {
+		t.Fatalf("UpdateReward: %v", err)
+	}
+
+	if got := repo.rewards[3]; got != "旅行に行く" {
+		t.Errorf("reward = %q, want 旅行に行く", got)
+	}
+}
+
+func TestAchievementService_UpdateReward_Rejects(t *testing.T) {
+	tooLong := strings.Repeat("寿", 51)
+	tests := []struct {
+		name      string
+		statusErr error
+		reward    string
+		want      error
+	}{
+		{"51文字の報酬", nil, tooLong, service.ErrRewardTooLong},
+		{"達成済みの実績", service.ErrAlreadyAchieved, "旅行", service.ErrAlreadyAchieved},
+		{"削除済みの実績", service.ErrAchievementNotFound, "旅行", service.ErrAchievementNotFound},
+		// 入力欄がもう画面にないので、入力エラーでは伝わらない
+		{"削除済みの実績に51文字の報酬", service.ErrAchievementNotFound, tooLong, service.ErrAchievementNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &achievementRepositoryMock{statusErr: tt.statusErr}
+			svc := service.NewAchievementService(repo, expCalculatorMock{level: 12})
+
+			if err := svc.UpdateReward(context.Background(), 3, tt.reward); !errors.Is(err, tt.want) {
+				t.Errorf("UpdateReward error = %v, want %v", err, tt.want)
+			}
+			if len(repo.rewards) != 0 {
+				t.Errorf("rewards = %v, want no update", repo.rewards)
+			}
+		})
 	}
 }

@@ -56,6 +56,13 @@
       padding: 16px 0 8px;
     }
 
+    .error {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #dc2626;
+      padding: 12px 0 0;
+    }
+
     .empty {
       padding: 16px 0;
       color: #9ca3af;
@@ -87,10 +94,18 @@
       color: #9ca3af;
     }
 
-    .add-form {
+    .add-form,
+    .reward-form {
       display: flex;
       align-items: flex-start;
       gap: 12px;
+    }
+
+    .reward-form {
+      margin-top: 8px;
+    }
+
+    .add-form {
       padding: 0 0 12px;
       border-bottom: 1px solid #e5e5e5;
     }
@@ -136,11 +151,25 @@
       outline-offset: 1px;
     }
 
+    .plain-btn,
     .primary-btn {
       padding: 8px 20px;
       font-size: 0.75rem;
       font-weight: 700;
       cursor: pointer;
+    }
+
+    .plain-btn {
+      background: #fff;
+      color: #111;
+      border: 1px solid #e5e5e5;
+    }
+
+    .plain-btn:hover {
+      border-color: #111;
+    }
+
+    .primary-btn {
       background: #2563eb;
       color: #fff;
       border: none;
@@ -163,6 +192,7 @@
   </header>
 
   <main>
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
     <p class="section-title">未達成</p>
     {{range .Unachieved}}
     <div class="achievement">
@@ -170,7 +200,14 @@
         <span class="achievement-title">{{.Title}}</span>
       </div>
       <p class="achievement-meta">現在 Lv.{{$.Level}}</p>
-      {{with .Reward}}<p class="achievement-meta">報酬: {{.}}</p>{{end}}
+      {{$failed := eq .ID $.EditedID}}
+      <form class="reward-form" method="post" action="/achievements/{{.ID}}/reward" novalidate>
+        <div class="field reward-field">
+          <input class="input" type="text" name="reward" value="{{if $failed}}{{$.EditedReward}}{{else}}{{.Reward}}{{end}}" aria-label="{{.Title}}の報酬" placeholder="報酬（任意）"{{if $failed}} aria-invalid="true" aria-describedby="edit-error"{{end}}>
+          {{if $failed}}<p class="field-error" id="edit-error">{{$.EditError}}</p>{{end}}
+        </div>
+        <button class="plain-btn" type="submit">保存</button>
+      </form>
     </div>
     {{else}}
     <p class="empty">未達成の実績がありません</p>

@@ -14,10 +14,20 @@ import (
 type AchievementService interface {
 	List(ctx context.Context) (*model.AchievementList, error)
 	Add(ctx context.Context, typ string, target int, reward string) error
+	UpdateReward(ctx context.Context, id int64, reward string) error
+}
+
+// achievementsErrors maps the error query parameter of /achievements to the
+// message shown at the top, for errors that belong to no input.
+var achievementsErrors = map[string]string{
+	"achievement-deleted":  "この実績はすでに削除されています",
+	"achievement-achieved": "この実績はすでに達成したため、報酬を変更できません",
 }
 
 func (h *Handler) handleAchievements(w http.ResponseWriter, r *http.Request) {
-	h.renderAchievements(w, r, model.AchievementsData{})
+	h.renderAchievements(w, r, model.AchievementsData{
+		Error: achievementsErrors[r.URL.Query().Get("error")],
+	})
 }
 
 func (h *Handler) handleAddAchievement(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +58,37 @@ func (h *Handler) handleAddAchievement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/achievements?notice=added", http.StatusSeeOther)
+}
+
+func (h *Handler) handleUpdateReward(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form data", http.StatusBadRequest)
+		return
+	}
+
+	reward := r.FormValue("reward")
+	err := h.achievementService.UpdateReward(r.Context(), id, reward)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/achievements?notice=saved", http.StatusSeeOther)
+	case errors.Is(err, service.ErrRewardTooLong):
+		h.renderAchievements(w, r, model.AchievementsData{
+			EditedID:     id,
+			EditedReward: reward,
+			EditError:    achievementErrorMessage(err),
+		})
+	case errors.Is(err, service.ErrAlreadyAchieved):
+		http.Redirect(w, r, "/achievements?error=achievement-achieved", http.StatusSeeOther)
+	case errors.Is(err, service.ErrAchievementNotFound):
+		http.Redirect(w, r, "/achievements?error=achievement-deleted", http.StatusSeeOther)
+	default:
+		log.Printf("update reward error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
 }
 
 // achievementErrorMessage returns the message shown on the achievements page

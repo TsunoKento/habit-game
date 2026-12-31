@@ -30,6 +30,10 @@ type AchievementList struct {
 type AchievementsData struct {
 	AchievementList
 
+	// Error is shown at the top when it belongs to no input, e.g. the
+	// achievement to delete was already deleted.
+	Error string
+
 	// Error messages shown under the input of the add form they belong to.
 	TypeError   string
 	TargetError string
@@ -39,4 +43,10 @@ type AchievementsData struct {
 	// failed add. NewTarget is as typed, so it may not be a number.
 	NewTarget string
 	NewReward string
+
+	// EditedID is the achievement whose reward could not be saved. Its input
+	// keeps EditedReward as typed and shows EditError. It is 0 otherwise.
+	EditedID     int64
+	EditedReward string
+	EditError    string
 }

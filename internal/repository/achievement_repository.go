@@ -3,10 +3,19 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"habit-game/internal/model"
 )
+
+// ErrAchievementNotFound is returned when the target achievement does not
+// exist, e.g. it was deleted in another tab.
+var ErrAchievementNotFound = errors.New("achievement not found")
+
+// ErrAlreadyAchieved is returned when a change is only possible on an
+// unachieved achievement.
+var ErrAlreadyAchieved = errors.New("achievement is already achieved")
 
 type SQLiteAchievementRepository struct {
 	db *sql.DB
@@ -67,4 +76,40 @@ func (r *SQLiteAchievementRepository) find(ctx context.Context, query string) ([
 		return nil, fmt.Errorf("iterate achievements: %w", err)
 	}
 	return achievements, nil
+}
+
+// UpdateReward changes the reward of an unachieved achievement.
+func (r *SQLiteAchievementRepository) UpdateReward(ctx context.Context, id int64, reward string) error {
+	result, err := r.db.ExecContext(ctx,
+		`UPDATE achievements SET reward = ? WHERE id = ? AND achieved_at IS NULL`, reward, id,
+	)
+	if err != nil {
+		return fmt.Errorf("update reward: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return r.RequireUnachieved(ctx, id)
+	}
+	return nil
+}
+
+// RequireUnachieved returns ErrAchievementNotFound or ErrAlreadyAchieved
+// unless the achievement exists and is unachieved.
+func (r *SQLiteAchievementRepository) RequireUnachieved(ctx context.Context, id int64) error {
+	var achieved bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT achieved_at IS NOT NULL FROM achievements WHERE id = ?`, id,
+	).Scan(&achieved)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("achievement %d: %w", id, ErrAchievementNotFound)
+	case err != nil:
+		return fmt.Errorf("find achievement %d: %w", id, err)
+	case achieved:
+		return fmt.Errorf("achievement %d: %w", id, ErrAlreadyAchieved)
+	}
+	return nil
 }

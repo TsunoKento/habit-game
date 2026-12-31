@@ -3,6 +3,7 @@ package handler_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,12 @@ type achievementServiceStub struct {
 	list  model.AchievementList
 	err   error
 	addFn func(ctx context.Context, typ string, target int, reward string) error
+
+	updateRewardFn func(ctx context.Context, id int64, reward string) error
+}
+
+func (s achievementServiceStub) UpdateReward(ctx context.Context, id int64, reward string) error {
+	return s.updateRewardFn(ctx, id, reward)
 }
 
 func (s achievementServiceStub) Add(ctx context.Context, typ string, target int, reward string) error {
@@ -67,7 +74,7 @@ func TestGetAchievements_ShowsUnachievedThenAchieved(t *testing.T) {
 	assertInOrder(t, body,
 		`href="/"`,
 		"未達成",
-		"総合 Lv.100 に到達", "現在 Lv.12", "旅行に行く",
+		"総合 Lv.100 に到達", "現在 Lv.12", `value="旅行に行く"`,
 		"総合 Lv.20 に到達", "現在 Lv.12",
 		"達成済み",
 		"総合 Lv.10 に到達", "報酬: 新しい本を買う", "2026-03-12 に達成",
@@ -215,6 +222,104 @@ func TestPostAchievements_TreatsNonIntegerTargetAsOutOfRange(t *testing.T) {
 
 			if 1 <= got && got <= 9999 {
 				t.Errorf("Add called with target %d, want one out of range", got)
+			}
+		})
+	}
+}
+
+func TestGetAchievements_OnlyUnachievedRewardsAreEditable(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Unachieved: []model.Achievement{{ID: 1, Target: 100, Reward: "旅行"}},
+		Achieved:   []model.Achievement{{ID: 2, Target: 5, Reward: "本", AchievedDate: "2026-02-01"}},
+	}})
+
+	body := getBody(t, h, "/achievements")
+
+	assertInOrder(t, body, `action="/achievements/1/reward"`, `name="reward" value="旅行"`, ">保存</button>")
+	if strings.Contains(body, "/achievements/2/reward") {
+		t.Error("the reward of an achieved achievement is editable")
+	}
+}
+
+func TestPostAchievementReward_UpdatesAndRedirects(t *testing.T) {
+	var gotID int64
+	var gotReward string
+	h := newAchievementHandler(achievementServiceStub{
+		updateRewardFn: func(_ context.Context, id int64, reward string) error {
+			gotID, gotReward = id, reward
+			return nil
+		},
+	})
+
+	w := postForm(h, "/achievements/3/reward", "reward=旅行に行く")
+
+	assertRedirect(t, w, "/achievements?notice=saved")
+	if gotID != 3 || gotReward != "旅行に行く" {
+		t.Errorf("UpdateReward called with (%d, %q), want (3, 旅行に行く)", gotID, gotReward)
+	}
+}
+
+func TestPostAchievementReward_ShowsErrorUnderItsInput(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		list: model.AchievementList{Unachieved: []model.Achievement{
+			{ID: 1, Target: 20, Reward: "本"},
+			{ID: 3, Target: 100, Reward: "旅行"},
+			{ID: 4, Target: 200, Reward: "寿司"},
+		}},
+		updateRewardFn: func(context.Context, int64, string) error { return service.ErrRewardTooLong },
+	})
+
+	w := postForm(h, "/achievements/3/reward", "reward=長すぎる報酬")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	assertInOrder(t, body, `value="本"`, "総合 Lv.100 に到達", `value="長すぎる報酬"`,
+		"報酬は50文字以内にしてください", "総合 Lv.200 に到達", `value="寿司"`)
+	if n := strings.Count(body, `class="field-error"`); n != 1 {
+		t.Errorf("%d errors are shown, want 1", n)
+	}
+}
+
+func TestPostAchievementReward_RedirectsWithErrorWhenNotEditable(t *testing.T) {
+	tests := []struct {
+		err          error
+		wantLocation string
+		wantMsg      string
+	}{
+		{service.ErrAlreadyAchieved, "/achievements?error=achievement-achieved", "この実績はすでに達成したため、報酬を変更できません"},
+		{service.ErrAchievementNotFound, "/achievements?error=achievement-deleted", "この実績はすでに削除されています"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.wantLocation, func(t *testing.T) {
+			h := newAchievementHandler(achievementServiceStub{
+				updateRewardFn: func(context.Context, int64, string) error { return fmt.Errorf("update: %w", tt.err) },
+			})
+
+			assertRedirect(t, postForm(h, "/achievements/3/reward", "reward=旅行"), tt.wantLocation)
+
+			assertInOrder(t, getBody(t, h, tt.wantLocation), "<main>", tt.wantMsg, "未達成")
+		})
+	}
+}
+
+func TestPostAchievementReward_ErrorStatus(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		updateRewardFn: func(context.Context, int64, string) error { return errors.New("db down") },
+	})
+	tests := []struct {
+		name, path, form string
+		want             int
+	}{
+		{"id が数値でない", "/achievements/abc/reward", "reward=旅行", http.StatusBadRequest},
+		{"フォームを読めない", "/achievements/3/reward", "reward=%zz", http.StatusBadRequest},
+		{"保存に失敗", "/achievements/3/reward", "reward=旅行", http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := postForm(h, tt.path, tt.form); w.Code != tt.want {
+				t.Errorf("expected status %d, got %d", tt.want, w.Code)
 			}
 		})
 	}

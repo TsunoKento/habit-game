@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"habit-game/internal/model"
+	"habit-game/internal/repository"
 )
 
 // AchievementTypeLevel is the condition of reaching a total level.
@@ -23,6 +24,10 @@ var (
 	ErrTargetOutOfRange       = errors.New("target must be between 1 and 9999")
 	ErrTargetAlreadyReached   = errors.New("target is already reached")
 	ErrRewardTooLong          = errors.New("reward must be at most 50 characters")
+	// ErrAchievementNotFound and ErrAlreadyAchieved are the repository's
+	// errors, so they are reported the same way whichever layer notices them.
+	ErrAchievementNotFound = repository.ErrAchievementNotFound
+	ErrAlreadyAchieved     = repository.ErrAlreadyAchieved
 )
 
 // AchievementInputError reports every invalid input of an achievement, so
@@ -39,6 +44,8 @@ func (e *AchievementInputError) Error() string {
 
 type achievementRepository interface {
 	Create(ctx context.Context, target int, reward string) error
+	RequireUnachieved(ctx context.Context, id int64) error
+	UpdateReward(ctx context.Context, id int64, reward string) error
 	FindUnachieved(ctx context.Context) ([]model.Achievement, error)
 	FindAchieved(ctx context.Context) ([]model.Achievement, error)
 }
@@ -101,6 +108,23 @@ func (s *AchievementService) Add(ctx context.Context, typ string, target int, re
 
 	if err := s.repo.Create(ctx, target, reward); err != nil {
 		return fmt.Errorf("create achievement: %w", err)
+	}
+	return nil
+}
+
+// UpdateReward changes the reward of an unachieved achievement.
+func (s *AchievementService) UpdateReward(ctx context.Context, id int64, reward string) error {
+	// Checked before the reward: when the achievement can no longer be edited,
+	// the page has no input to show an input error under.
+	if err := s.repo.RequireUnachieved(ctx, id); err != nil {
+		return fmt.Errorf("check achievement: %w", err)
+	}
+	reward, err := normalizeReward(reward)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.UpdateReward(ctx, id, reward); err != nil {
+		return fmt.Errorf("update reward: %w", err)
 	}
 	return nil
 }

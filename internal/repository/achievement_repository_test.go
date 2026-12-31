@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -98,5 +99,42 @@ func TestAchievementRepository_Create_AddsUnachievedAchievement(t *testing.T) {
 	want := []model.Achievement{{ID: 1, Target: 100, Reward: "旅行に行く"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("FindUnachieved = %+v, want %+v", got, want)
+	}
+}
+
+func TestAchievementRepository_UpdateReward(t *testing.T) {
+	tests := []struct {
+		name       string
+		id         int64
+		wantErr    error
+		wantReward string // of achievements 1 and 2, joined
+	}{
+		{"未達成", 1, nil, "新しい報酬/本"},
+		{"達成済み", 2, repository.ErrAlreadyAchieved, "旅行/本"},
+		{"存在しない", 9, repository.ErrAchievementNotFound, "旅行/本"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, conn := newAchievementRepository(t)
+			mustExec(t, conn, `INSERT INTO achievements (id, type, target, reward, achieved_at) VALUES
+				(1, 'level', 50, '旅行', NULL),
+				(2, 'level', 5, '本', '2026-01-01 00:00:00')`)
+			ctx := context.Background()
+
+			if err := repo.RequireUnachieved(ctx, tt.id); !errors.Is(err, tt.wantErr) {
+				t.Errorf("RequireUnachieved error = %v, want %v", err, tt.wantErr)
+			}
+			if err := repo.UpdateReward(ctx, tt.id, "新しい報酬"); !errors.Is(err, tt.wantErr) {
+				t.Errorf("UpdateReward error = %v, want %v", err, tt.wantErr)
+			}
+
+			var got string
+			if err := conn.QueryRow(`SELECT group_concat(reward, '/') FROM (SELECT reward FROM achievements ORDER BY id)`).Scan(&got); err != nil {
+				t.Fatalf("query rewards: %v", err)
+			}
+			if got != tt.wantReward {
+				t.Errorf("rewards = %q, want %q", got, tt.wantReward)
+			}
+		})
 	}
 }

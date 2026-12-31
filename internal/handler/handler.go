@@ -93,6 +93,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /settings/distribute", h.handleDistribute)
 	mux.HandleFunc("GET /achievements", h.handleAchievements)
 	mux.HandleFunc("POST /achievements", h.handleAddAchievement)
+	mux.HandleFunc("POST /achievements/{id}/reward", h.handleUpdateReward)
 	mux.HandleFunc("POST /habits", h.handleAddHabit)
 	mux.HandleFunc("POST /habits/{id}/delete", h.handleDeleteHabit)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)
@@ -228,7 +229,7 @@ func (h *Handler) handleAddHabit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteHabit(w http.ResponseWriter, r *http.Request) {
-	habitID, ok := parseHabitID(w, r)
+	habitID, ok := parseID(w, r)
 	if !ok {
 		return
 	}
@@ -312,15 +313,15 @@ func (h *Handler) renderCurrentSettings(w http.ResponseWriter, r *http.Request, 
 	render(w, h.settingsTmpl, data)
 }
 
-// parseHabitID parses the {id} path value. On failure it writes a 400
+// parseID parses the {id} path value. On failure it writes a 400
 // response and returns false.
-func parseHabitID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, "invalid habit id", http.StatusBadRequest)
+		http.Error(w, "invalid id", http.StatusBadRequest)
 		return 0, false
 	}
-	return habitID, true
+	return id, true
 }
 
 func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -407,7 +408,7 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
-	habitID, ok := parseHabitID(w, r)
+	habitID, ok := parseID(w, r)
 	if !ok {
 		return
 	}
@@ -505,7 +506,7 @@ func (h *Handler) handleDayHabitDone(w http.ResponseWriter, r *http.Request) {
 	}
 	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, "invalid habit id", http.StatusBadRequest)
+		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
