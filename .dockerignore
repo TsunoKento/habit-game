@@ -11,3 +11,5 @@ CLAUDE.md
 .DS_Store
 *.swp
 *.swo
+web/node_modules
+web/dist

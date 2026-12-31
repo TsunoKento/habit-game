@@ -26,7 +26,23 @@ services:
     profiles:
       - dev
 
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web-deps
+    working_dir: /src/web
+    command: npm run watch
+    volumes:
+      - .:/src
+      # ホストの node_modules を使うと、OS ごとに違うビルドツールの実行ファイルが動かない。
+      - /src/web/node_modules
+    profiles:
+      - dev
+
   watch:
+    depends_on:
+      - web
     build:
       context: .
       dockerfile: Dockerfile
