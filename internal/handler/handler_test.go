@@ -124,12 +124,17 @@ func (m *mockHabitService) UpdateSettings(ctx context.Context, habits []model.Ha
 // newTestHandler returns a handler that renders the real settings
 // template with the given habit service.
 func newTestHandler(svc *mockHabitService) http.Handler {
+	return newTestHandlerWithAchievements(svc, achievementServiceStub{})
+}
+
+func newTestHandlerWithAchievements(svc *mockHabitService, achievements achievementServiceStub) http.Handler {
 	return handler.New(handler.Deps{
-		Tmpl:         template.Must(template.ParseFS(templates.FS, "index.html")),
-		SettingsTmpl: template.Must(template.ParseFS(templates.FS, "settings.html")),
-		Service:      svc,
-		DoneService:  habitDoneServiceStub{},
-		ExpService:   expServiceStub{},
+		Tmpl:               template.Must(template.ParseFS(templates.FS, "index.html")),
+		SettingsTmpl:       template.Must(template.ParseFS(templates.FS, "settings.html")),
+		Service:            svc,
+		DoneService:        habitDoneServiceStub{},
+		ExpService:         expServiceStub{},
+		AchievementService: achievements,
 	})
 }
 
@@ -731,6 +736,39 @@ func TestPostSettings_DeleteConfirmationUsesSavedNameAfterValidationError(t *tes
 	assertInOrder(t, body, `name="name_1" value="運動"`, `form="delete-1"`, "「早起き」を削除しますか？")
 	if strings.Count(body, "「運動」を削除しますか？") != 1 {
 		t.Errorf("count of 「運動」を削除しますか？ = %d, want 1 (habit 3 only)", strings.Count(body, "「運動」を削除しますか？"))
+	}
+}
+
+func TestSettings_DeleteConfirmationTellsUnachievedAchievements(t *testing.T) {
+	h := newTestHandlerWithAchievements(&mockHabitService{
+		habits: threeSettingsHabits(),
+		settingsFn: func(context.Context, []model.Habit) error {
+			return &service.SettingsError{Total: service.ErrExpSumInvalid}
+		},
+	}, achievementServiceStub{unachievedCounts: map[int64]int{1: 2}})
+	pages := map[string]string{
+		"表示":     getBody(t, h, "/settings"),
+		"入力エラー後": postForm(h, "/settings", "name_1=早起き&exp_1=1&name_2=英語学習&exp_2=1&name_3=運動&exp_3=1").Body.String(),
+	}
+	for name, body := range pages {
+		t.Run(name, func(t *testing.T) {
+			assertInOrder(t, body,
+				`confirm('「早起き」を削除しますか？ この習慣の未達成の実績（2件）も表示されなくなります')`,
+				`confirm('「英語学習」を削除しますか？')`,
+				`confirm('「運動」を削除しますか？')`)
+		})
+	}
+}
+
+func TestGetSettings_Returns500WhenAchievementsFail(t *testing.T) {
+	h := newTestHandlerWithAchievements(&mockHabitService{habits: threeSettingsHabits()},
+		achievementServiceStub{err: errors.New("db down")})
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/settings", nil))
+
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("expected status 500, got %d", w.Code)
 	}
 }
 

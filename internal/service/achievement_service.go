@@ -104,6 +104,22 @@ func (s *AchievementService) findUnachieved(ctx context.Context) ([]model.Achiev
 	return unachieved, nil
 }
 
+// CountUnachievedByHabit returns the number of unachieved streak achievements
+// of each habit, keyed by habit id. Habits without any are left out.
+func (s *AchievementService) CountUnachievedByHabit(ctx context.Context) (map[int64]int, error) {
+	unachieved, err := s.repo.FindUnachieved(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find unachieved: %w", err)
+	}
+	counts := make(map[int64]int)
+	for _, a := range unachieved {
+		if a.Type == model.AchievementTypeStreak {
+			counts[a.HabitID]++
+		}
+	}
+	return counts, nil
+}
+
 // currentValue returns the value that is compared with the target of an
 // achievement of the given type. habitID is only used for a streak.
 func (s *AchievementService) currentValue(ctx context.Context, typ string, habitID int64) (int, error) {

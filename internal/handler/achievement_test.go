@@ -25,6 +25,13 @@ type achievementServiceStub struct {
 	deleteFn       func(ctx context.Context, id int64) error
 
 	achieveReachedFn func(ctx context.Context) ([]int64, error)
+
+	// unachievedCounts is what CountUnachievedByHabit returns.
+	unachievedCounts map[int64]int
+}
+
+func (s achievementServiceStub) CountUnachievedByHabit(context.Context) (map[int64]int, error) {
+	return s.unachievedCounts, s.err
 }
 
 func (s achievementServiceStub) FindAchieved(context.Context, []int64) ([]model.Achievement, error) {

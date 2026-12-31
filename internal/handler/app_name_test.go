@@ -26,6 +26,7 @@ func TestPages_ShowAppNameInTitle(t *testing.T) {
 				return &model.HistoryData{}, nil
 			},
 		},
+		AchievementService: achievementServiceStub{},
 	})
 
 	tests := []struct {

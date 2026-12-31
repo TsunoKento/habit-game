@@ -469,6 +469,30 @@ func TestAchievementService_AchieveReached_ReturnsErrors(t *testing.T) {
 	}
 }
 
+func TestAchievementService_CountUnachievedByHabit(t *testing.T) {
+	repo := &achievementRepositoryMock{unachieved: []model.Achievement{
+		{ID: 1, Type: model.AchievementTypeLevel, Target: 100},
+		{ID: 2, Type: model.AchievementTypeStreak, HabitID: 1, Target: 30},
+		{ID: 3, Type: model.AchievementTypeStreak, HabitID: 2, Target: 50},
+		{ID: 4, Type: model.AchievementTypeStreak, HabitID: 1, Target: 60},
+	}}
+	svc := newAchievementService(repo, expCalculatorMock{level: 1})
+
+	got, err := svc.CountUnachievedByHabit(context.Background())
+
+	if err != nil {
+		t.Fatalf("CountUnachievedByHabit: %v", err)
+	}
+	if want := map[int64]int{1: 2, 2: 1}; !maps.Equal(got, want) {
+		t.Errorf("CountUnachievedByHabit = %v, want %v", got, want)
+	}
+
+	repo.err = errors.New("db down")
+	if _, err := svc.CountUnachievedByHabit(context.Background()); !errors.Is(err, repo.err) {
+		t.Errorf("CountUnachievedByHabit error = %v, want %v", err, repo.err)
+	}
+}
+
 func TestAchievementService_FindAchieved_ReturnsOnlyGivenAchievedOnes(t *testing.T) {
 	repo := &achievementRepositoryMock{
 		unachieved: []model.Achievement{{ID: 1, Target: 100}},

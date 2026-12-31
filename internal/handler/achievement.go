@@ -17,6 +17,7 @@ type AchievementService interface {
 	Add(ctx context.Context, a model.Achievement) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
 	Delete(ctx context.Context, id int64) error
+	CountUnachievedByHabit(ctx context.Context) (map[int64]int, error)
 	AchieveReached(ctx context.Context) ([]int64, error)
 	FindAchieved(ctx context.Context, ids []int64) ([]model.Achievement, error)
 }
