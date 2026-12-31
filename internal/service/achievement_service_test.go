@@ -25,12 +25,14 @@ type achievementRepositoryMock struct {
 	rewards map[int64]string
 	deleted []int64
 
-	// achieveLevelFn is what AchieveLevel calls.
-	achieveLevelFn func(level int) ([]int64, error)
+	// nowAchieved are the ids passed to Achieve, which returns achieveErr.
+	nowAchieved []int64
+	achieveErr  error
 }
 
-func (m *achievementRepositoryMock) AchieveLevel(_ context.Context, level int) ([]int64, error) {
-	return m.achieveLevelFn(level)
+func (m *achievementRepositoryMock) Achieve(_ context.Context, ids []int64) error {
+	m.nowAchieved = append(m.nowAchieved, ids...)
+	return m.achieveErr
 }
 
 func (m *achievementRepositoryMock) Delete(_ context.Context, id int64) error {
@@ -413,11 +415,17 @@ func TestAchievementService_Delete(t *testing.T) {
 	}
 }
 
-func TestAchievementService_AchieveReached_UsesCurrentLevel(t *testing.T) {
-	var gotLevel int
-	repo := &achievementRepositoryMock{achieveLevelFn: func(level int) ([]int64, error) {
-		gotLevel = level
-		return []int64{2, 5}, nil
+func TestAchievementService_AchieveReached_ComparesTargetsWithCurrentValues(t *testing.T) {
+	const level, streak = model.AchievementTypeLevel, model.AchievementTypeStreak
+	repo := &achievementRepositoryMock{unachieved: []model.Achievement{
+		{ID: 1, Type: level, Target: 12},
+		{ID: 2, Type: level, Target: 13},
+		{ID: 3, Type: level, Target: 14},
+		// 習慣 1 は 5 日連続、習慣 2 は 30 日連続
+		{ID: 4, Type: streak, HabitID: 1, Target: 4},
+		{ID: 5, Type: streak, HabitID: 1, Target: 5},
+		{ID: 6, Type: streak, HabitID: 1, Target: 6},
+		{ID: 7, Type: streak, HabitID: 2, Target: 6},
 	}}
 
 	got, err := newAchievementService(repo, expCalculatorMock{level: 13}).AchieveReached(context.Background())
@@ -425,21 +433,39 @@ func TestAchievementService_AchieveReached_UsesCurrentLevel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AchieveReached: %v", err)
 	}
-	if gotLevel != 13 {
-		t.Errorf("AchieveLevel called with %d, want 13", gotLevel)
+	want := []int64{1, 2, 4, 5, 7}
+	if !slices.Equal(got, want) {
+		t.Errorf("AchieveReached = %v, want %v", got, want)
 	}
-	if !slices.Equal(got, []int64{2, 5}) {
-		t.Errorf("AchieveReached = %v, want [2 5]", got)
+	if !slices.Equal(repo.nowAchieved, want) {
+		t.Errorf("Achieve called with %v, want %v", repo.nowAchieved, want)
 	}
 }
 
 func TestAchievementService_AchieveReached_ReturnsErrors(t *testing.T) {
 	wantErr := errors.New("db down")
-	repo := &achievementRepositoryMock{achieveLevelFn: func(int) ([]int64, error) { return nil, wantErr }}
-	for _, exp := range []expCalculatorMock{{level: 1}, {err: wantErr}} {
-		if _, err := newAchievementService(repo, exp).AchieveReached(context.Background()); !errors.Is(err, wantErr) {
-			t.Errorf("AchieveReached error = %v, want %v", err, wantErr)
-		}
+	unachieved := []model.Achievement{
+		{ID: 1, Type: model.AchievementTypeLevel, Target: 1},
+		{ID: 2, Type: model.AchievementTypeStreak, HabitID: 1, Target: 30},
+	}
+	tests := []struct {
+		name    string
+		repo    *achievementRepositoryMock
+		exp     expCalculatorMock
+		streaks streakCalculatorMock
+	}{
+		{"実績の取得に失敗", &achievementRepositoryMock{err: wantErr}, expCalculatorMock{level: 1}, streakCalculatorMock{}},
+		{"レベルの計算に失敗", &achievementRepositoryMock{unachieved: unachieved}, expCalculatorMock{err: wantErr}, streakCalculatorMock{}},
+		{"連続日数の計算に失敗", &achievementRepositoryMock{unachieved: unachieved}, expCalculatorMock{level: 1}, streakCalculatorMock{err: wantErr}},
+		{"達成の保存に失敗", &achievementRepositoryMock{unachieved: unachieved, achieveErr: wantErr}, expCalculatorMock{level: 1}, streakCalculatorMock{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := service.NewAchievementService(tt.repo, tt.exp, tt.streaks, activeHabitsMock{})
+			if _, err := svc.AchieveReached(context.Background()); !errors.Is(err, wantErr) {
+				t.Errorf("AchieveReached error = %v, want %v", err, wantErr)
+			}
+		})
 	}
 }
 

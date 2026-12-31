@@ -212,7 +212,7 @@ func TestAchievementRepository_Delete(t *testing.T) {
 	}
 }
 
-func TestAchievementRepository_AchieveLevel(t *testing.T) {
+func TestAchievementRepository_Achieve(t *testing.T) {
 	repo, conn := newAchievementRepository(t)
 	mustExec(t, conn, `INSERT INTO achievements (id, type, habit_id, target, reward, achieved_at) VALUES
 		(1, 'level', NULL, 13, '', NULL),
@@ -223,15 +223,10 @@ func TestAchievementRepository_AchieveLevel(t *testing.T) {
 	ctx := context.Background()
 	before := time.Now().Add(-time.Second) // achieved_at は秒単位
 
-	got, err := repo.AchieveLevel(ctx, 13)
+	if err := repo.Achieve(ctx, []int64{1, 3, 4}); err != nil {
+		t.Fatalf("Achieve: %v", err)
+	}
 
-	if err != nil {
-		t.Fatalf("AchieveLevel: %v", err)
-	}
-	slices.Sort(got)
-	if !slices.Equal(got, []int64{1, 3}) {
-		t.Errorf("AchieveLevel = %v, want [1 3]", got)
-	}
 	achieved, err := repo.FindAchieved(ctx)
 	if err != nil {
 		t.Fatalf("FindAchieved: %v", err)
@@ -246,5 +241,19 @@ func TestAchievementRepository_AchieveLevel(t *testing.T) {
 	}
 	if want := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC); !achieved[2].AchievedAt.Equal(want) {
 		t.Errorf("achievement 4: AchievedAt = %v, want it unchanged", achieved[2].AchievedAt)
+	}
+}
+
+func TestAchievementRepository_Achieve_NothingWithoutIDs(t *testing.T) {
+	repo, conn := newAchievementRepository(t)
+	mustExec(t, conn, `INSERT INTO achievements (type, target, reward) VALUES ('level', 5, '')`)
+	ctx := context.Background()
+
+	if err := repo.Achieve(ctx, nil); err != nil {
+		t.Fatalf("Achieve: %v", err)
+	}
+
+	if achieved, err := repo.FindAchieved(ctx); err != nil || len(achieved) != 0 {
+		t.Errorf("FindAchieved = %+v, %v, want nothing", achieved, err)
 	}
 }

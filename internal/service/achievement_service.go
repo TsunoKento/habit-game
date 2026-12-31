@@ -45,7 +45,7 @@ type achievementRepository interface {
 	RequireUnachieved(ctx context.Context, id int64) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
 	Delete(ctx context.Context, id int64) error
-	AchieveLevel(ctx context.Context, level int) ([]int64, error)
+	Achieve(ctx context.Context, ids []int64) error
 	FindUnachieved(ctx context.Context) ([]model.Achievement, error)
 	FindAchieved(ctx context.Context) ([]model.Achievement, error)
 }
@@ -187,19 +187,23 @@ func (s *AchievementService) Delete(ctx context.Context, id int64) error {
 }
 
 // AchieveReached marks every unachieved achievement whose condition is met now
-// as achieved, and returns their ids in ascending order. It is called after a
+// as achieved, and returns their ids. It is called after a
 // completion is recorded; achievements missed by an earlier failure are
 // included.
 func (s *AchievementService) AchieveReached(ctx context.Context) ([]int64, error) {
-	exp, err := s.exp.Calculate(ctx)
+	unachieved, err := s.findUnachieved(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("calculate level: %w", err)
+		return nil, err
 	}
-	ids, err := s.repo.AchieveLevel(ctx, exp.Level)
-	if err != nil {
-		return nil, fmt.Errorf("achieve level: %w", err)
+	var ids []int64
+	for _, a := range unachieved {
+		if a.Current >= a.Target {
+			ids = append(ids, a.ID)
+		}
 	}
-	slices.Sort(ids)
+	if err := s.repo.Achieve(ctx, ids); err != nil {
+		return nil, fmt.Errorf("achieve: %w", err)
+	}
 	return ids, nil
 }
 

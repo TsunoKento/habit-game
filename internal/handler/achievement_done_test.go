@@ -96,6 +96,61 @@ func TestPostDone_AchievesReachedAchievements(t *testing.T) {
 	}
 }
 
+// recordDone records habitID as done on each of the days before today (JST).
+func recordDone(t *testing.T, conn *sql.DB, habitID int64, daysAgo ...int) {
+	t.Helper()
+	for _, n := range daysAgo {
+		if _, err := conn.Exec(`INSERT INTO daily_records (habit_id, date, exp_earned) VALUES (?, ?, 1)`,
+			habitID, dateBefore(n)); err != nil {
+			t.Fatalf("record habit %d %d days ago: %v", habitID, n, err)
+		}
+	}
+}
+
+// dateBefore returns the date (JST) n days before today.
+func dateBefore(n int) string {
+	return time.Now().In(service.JST).AddDate(0, 0, -n).Format(time.DateOnly)
+}
+
+func TestPostDone_AchievesReachedStreaks(t *testing.T) {
+	tests := []struct {
+		name string
+		done []int // 早起きを達成済みの日（何日前か）
+		path string
+		want bool // 4日連続の実績が達成になるか
+	}{
+		{"当日の記録で届く", []int{1, 2, 3}, "/habits/1/done", true},
+		{"当日の記録でも届かない", []int{1, 2}, "/habits/1/done", false},
+		{"過去日の記録で途切れた日が埋まる", []int{1, 3, 4}, "/days/" + dateBefore(2) + "/habits/1/done", true},
+		{"以前の連続記録は届いていても数えない", []int{3, 4, 5, 6, 7}, "/habits/1/done", false},
+		{"過去日の記録で以前の連続記録が届いても数えない", []int{5, 6, 7}, "/days/" + dateBefore(4) + "/habits/1/done", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, conn := newAppHandler(t, nil)
+			recordDone(t, conn, 1, tt.done...)
+			execSQL(t, conn, `INSERT INTO achievements (id, type, habit_id, target, reward) VALUES
+				(1, 'streak', 1, 4, '寿司'), (2, 'streak', 2, 4, '')`)
+
+			w := postForm(h, tt.path, "")
+
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("expected status 303, got %d", w.Code)
+			}
+			if got := achievedOn(t, conn, 1) != ""; got != tt.want {
+				t.Errorf("achieved = %v, want %v", got, tt.want)
+			}
+			if got := achievedOn(t, conn, 2); got != "" {
+				t.Errorf("the streak of another habit is achieved on %q", got)
+			}
+			body := getBody(t, h, w.Header().Get("Location"))
+			if got := strings.Contains(body, "実績を達成しました: 「早起き」を4日連続で達成（報酬: 寿司）"); got != tt.want {
+				t.Errorf("the next page shows the achievement = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPostDone_ShowsAchievedAchievementsOnTheNextPage(t *testing.T) {
 	tests := []struct {
 		path         string
