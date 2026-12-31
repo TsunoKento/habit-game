@@ -12,6 +12,7 @@ import (
 	"habit-game/internal/service"
 	"habit-game/migrations"
 	"habit-game/templates"
+	"habit-game/web"
 )
 
 func main() {
@@ -31,7 +32,6 @@ func main() {
 	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
 	dayTmpl := template.Must(template.ParseFS(templates.FS, "day.html"))
 	achievementsTmpl := template.Must(template.ParseFS(templates.FS, "achievements.html"))
-	notFoundTmpl := template.Must(template.ParseFS(templates.FS, "notfound.html"))
 
 	habitRepository := repository.NewSQLiteHabitRepository(conn)
 	habitService := service.NewHabitService(habitRepository)
@@ -49,7 +49,7 @@ func main() {
 		SettingsTmpl:       settingsTmpl,
 		DayTmpl:            dayTmpl,
 		AchievementsTmpl:   achievementsTmpl,
-		NotFoundTmpl:       notFoundTmpl,
+		Web:                web.Dist(),
 		Service:            habitService,
 		DoneService:        habitDoneService,
 		ExpService:         expService,
