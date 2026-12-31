@@ -141,8 +141,9 @@ func (s *AchievementService) Delete(ctx context.Context, id int64) error {
 }
 
 // AchieveReached marks every unachieved achievement whose condition is met now
-// as achieved, and returns their ids in ascending order. It is called after a completion is
-// recorded; achievements missed by an earlier failure are included.
+// as achieved, and returns their ids in ascending order. It is called after a
+// completion is recorded; achievements missed by an earlier failure are
+// included.
 func (s *AchievementService) AchieveReached(ctx context.Context) ([]int64, error) {
 	exp, err := s.exp.Calculate(ctx)
 	if err != nil {
