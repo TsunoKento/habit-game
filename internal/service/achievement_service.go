@@ -2,14 +2,40 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"habit-game/internal/model"
 )
 
 // AchievementTypeLevel is the condition of reaching a total level.
 const AchievementTypeLevel = "level"
+
+const (
+	maxAchievementTarget = 9999
+	maxRewardLength      = 50
+)
+
+var (
+	ErrAchievementTypeInvalid = errors.New("unknown achievement type")
+	ErrTargetOutOfRange       = errors.New("target must be between 1 and 9999")
+	ErrTargetAlreadyReached   = errors.New("target is already reached")
+	ErrRewardTooLong          = errors.New("reward must be at most 50 characters")
+)
+
+// AchievementInputError reports every invalid input of an achievement, so
+// that each error can be shown next to its input. Valid inputs have nil.
+type AchievementInputError struct {
+	Type   error
+	Target error
+	Reward error
+}
+
+func (e *AchievementInputError) Error() string {
+	return fmt.Sprintf("invalid achievement: type %v, target %v, reward %v", e.Type, e.Target, e.Reward)
+}
 
 type achievementRepository interface {
 	Create(ctx context.Context, target int, reward string) error
@@ -50,10 +76,40 @@ func (s *AchievementService) List(ctx context.Context) (*model.AchievementList, 
 	return &model.AchievementList{Level: exp.Level, Unachieved: unachieved, Achieved: achieved}, nil
 }
 
-// Add adds an achievement of the given type.
+// Add adds an achievement of the given type. Invalid input is reported as an
+// *AchievementInputError.
 func (s *AchievementService) Add(ctx context.Context, typ string, target int, reward string) error {
-	if err := s.repo.Create(ctx, target, strings.TrimSpace(reward)); err != nil {
+	exp, err := s.exp.Calculate(ctx)
+	if err != nil {
+		return fmt.Errorf("calculate level: %w", err)
+	}
+
+	var invalid AchievementInputError
+	if typ != AchievementTypeLevel {
+		invalid.Type = ErrAchievementTypeInvalid
+	}
+	switch {
+	case target < 1 || target > maxAchievementTarget:
+		invalid.Target = ErrTargetOutOfRange
+	case target <= exp.Level:
+		invalid.Target = ErrTargetAlreadyReached
+	}
+	reward, invalid.Reward = normalizeReward(reward)
+	if invalid != (AchievementInputError{}) {
+		return &invalid
+	}
+
+	if err := s.repo.Create(ctx, target, reward); err != nil {
 		return fmt.Errorf("create achievement: %w", err)
 	}
 	return nil
+}
+
+// normalizeReward trims surrounding whitespace and validates the length.
+func normalizeReward(reward string) (string, error) {
+	reward = strings.TrimSpace(reward)
+	if utf8.RuneCountInString(reward) > maxRewardLength {
+		return "", ErrRewardTooLong
+	}
+	return reward, nil
 }

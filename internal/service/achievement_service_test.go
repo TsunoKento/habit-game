@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +120,79 @@ func TestAchievementService_Add(t *testing.T) {
 func TestAchievementService_Add_ReturnsErrors(t *testing.T) {
 	wantErr := errors.New("db down")
 	svc := service.NewAchievementService(&achievementRepositoryMock{err: wantErr}, expCalculatorMock{level: 1})
+
+	if err := svc.Add(context.Background(), service.AchievementTypeLevel, 100, ""); !errors.Is(err, wantErr) {
+		t.Errorf("Add error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestAchievementService_Add_RejectsInvalidInput(t *testing.T) {
+	tests := []struct {
+		name   string
+		typ    string
+		target int
+		reward string
+		want   service.AchievementInputError
+	}{
+		{"選択肢にない条件", "exp", 100, "", service.AchievementInputError{Type: service.ErrAchievementTypeInvalid}},
+		{"目標値が1未満", "level", 0, "", service.AchievementInputError{Target: service.ErrTargetOutOfRange}},
+		{"目標値が9999を超える", "level", 10000, "", service.AchievementInputError{Target: service.ErrTargetOutOfRange}},
+		{"現在のレベルと同じ目標値", "level", 12, "", service.AchievementInputError{Target: service.ErrTargetAlreadyReached}},
+		{"現在のレベルより低い目標値", "level", 1, "", service.AchievementInputError{Target: service.ErrTargetAlreadyReached}},
+		{"51文字の報酬", "level", 100, strings.Repeat("寿", 51), service.AchievementInputError{Reward: service.ErrRewardTooLong}},
+		{"すべて不正", "", -1, strings.Repeat("寿", 51), service.AchievementInputError{
+			Type: service.ErrAchievementTypeInvalid, Target: service.ErrTargetOutOfRange, Reward: service.ErrRewardTooLong,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &achievementRepositoryMock{}
+			svc := service.NewAchievementService(repo, expCalculatorMock{level: 12})
+
+			err := svc.Add(context.Background(), tt.typ, tt.target, tt.reward)
+
+			var got *service.AchievementInputError
+			if !errors.As(err, &got) {
+				t.Fatalf("Add error = %v, want *AchievementInputError", err)
+			}
+			if *got != tt.want {
+				t.Errorf("Add error = %+v, want %+v", *got, tt.want)
+			}
+			if len(repo.created) != 0 {
+				t.Errorf("created = %+v, want nothing", repo.created)
+			}
+		})
+	}
+}
+
+func TestAchievementService_Add_AcceptsBoundaryValues(t *testing.T) {
+	tests := []struct {
+		name   string
+		target int
+		reward string
+	}{
+		{"現在のレベルの次の目標値", 13, ""},
+		{"9999の目標値", 9999, ""},
+		{"空白を除いて50文字の報酬", 100, " " + strings.Repeat("寿", 50) + " "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &achievementRepositoryMock{}
+			svc := service.NewAchievementService(repo, expCalculatorMock{level: 12})
+
+			if err := svc.Add(context.Background(), service.AchievementTypeLevel, tt.target, tt.reward); err != nil {
+				t.Fatalf("Add: %v", err)
+			}
+			if len(repo.created) != 1 {
+				t.Errorf("created = %+v, want one achievement", repo.created)
+			}
+		})
+	}
+}
+
+func TestAchievementService_Add_ReturnsLevelError(t *testing.T) {
+	wantErr := errors.New("db down")
+	svc := service.NewAchievementService(&achievementRepositoryMock{}, expCalculatorMock{err: wantErr})
 
 	if err := svc.Add(context.Background(), service.AchievementTypeLevel, 100, ""); !errors.Is(err, wantErr) {
 		t.Errorf("Add error = %v, want %v", err, wantErr)

@@ -11,6 +11,7 @@ import (
 
 	"habit-game/internal/handler"
 	"habit-game/internal/model"
+	"habit-game/internal/service"
 	"habit-game/templates"
 )
 
@@ -153,5 +154,68 @@ func assertRedirect(t *testing.T, w *httptest.ResponseRecorder, wantLocation str
 	}
 	if location := w.Header().Get("Location"); location != wantLocation {
 		t.Fatalf("Location = %q, want %q", location, wantLocation)
+	}
+}
+
+func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
+	const (
+		typeInput   = `name="type"`
+		targetInput = `name="target"`
+		rewardInput = `name="reward"`
+		addButton   = ">追加</button>"
+	)
+	tests := []struct {
+		name string
+		err  *service.AchievementInputError
+		want []string
+	}{
+		{"条件", &service.AchievementInputError{Type: service.ErrAchievementTypeInvalid},
+			[]string{typeInput, "条件を選んでください", targetInput}},
+		{"目標値の範囲", &service.AchievementInputError{Target: service.ErrTargetOutOfRange},
+			[]string{targetInput, "1〜9999の整数を入力してください", rewardInput}},
+		{"達成済みの目標値", &service.AchievementInputError{Target: service.ErrTargetAlreadyReached},
+			[]string{targetInput, "すでに達成しています", rewardInput}},
+		{"報酬", &service.AchievementInputError{Reward: service.ErrRewardTooLong},
+			[]string{rewardInput, "報酬は50文字以内にしてください", addButton}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newAchievementHandler(achievementServiceStub{
+				list:  model.AchievementList{Unachieved: []model.Achievement{{ID: 1, Target: 77}}},
+				addFn: func(context.Context, string, int, string) error { return tt.err },
+			})
+
+			w := postForm(h, "/achievements", "type=level&target=abc&reward=旅行に行く")
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected status 200, got %d", w.Code)
+			}
+			body := w.Body.String()
+			assertInOrder(t, body, append([]string{"総合 Lv.77 に到達", `class="add-form"`}, tt.want...)...)
+			assertInOrder(t, body, `class="add-form"`, `value="abc"`, `value="旅行に行く"`)
+			if n := strings.Count(body, `class="field-error"`); n != 1 {
+				t.Errorf("%d errors are shown, want 1", n)
+			}
+		})
+	}
+}
+
+func TestPostAchievements_TreatsNonIntegerTargetAsOutOfRange(t *testing.T) {
+	for _, target := range []string{"", "abc", "1.5", "99999999999999999999"} {
+		t.Run(target, func(t *testing.T) {
+			var got int
+			h := newAchievementHandler(achievementServiceStub{
+				addFn: func(_ context.Context, _ string, target int, _ string) error {
+					got = target
+					return &service.AchievementInputError{Target: service.ErrTargetOutOfRange}
+				},
+			})
+
+			postForm(h, "/achievements", "type=level&target="+target)
+
+			if 1 <= got && got <= 9999 {
+				t.Errorf("Add called with target %d, want one out of range", got)
+			}
+		})
 	}
 }

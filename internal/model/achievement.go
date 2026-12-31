@@ -29,4 +29,14 @@ type AchievementList struct {
 
 type AchievementsData struct {
 	AchievementList
+
+	// Error messages shown under the input of the add form they belong to.
+	TypeError   string
+	TargetError string
+	RewardError string
+
+	// NewTarget and NewReward are the values kept in the add form after a
+	// failed add. NewTarget is as typed, so it may not be a number.
+	NewTarget string
+	NewReward string
 }

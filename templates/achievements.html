@@ -122,6 +122,15 @@
       text-align: right;
     }
 
+    .input[aria-invalid="true"] {
+      border-color: #dc2626;
+    }
+
+    .field-error {
+      font-size: 0.75rem;
+      color: #dc2626;
+    }
+
     .input:focus {
       outline: 2px solid #2563eb;
       outline-offset: 1px;
@@ -170,15 +179,18 @@
     <p class="section-title">実績を追加</p>
     <form class="add-form" method="post" action="/achievements" novalidate>
       <div class="field">
-        <select class="input" name="type" aria-label="条件">
+        <select class="input" name="type" aria-label="条件"{{if .TypeError}} aria-invalid="true" aria-describedby="type-error"{{end}}>
           <option value="level">総合レベル</option>
         </select>
+        {{with .TypeError}}<p class="field-error" id="type-error">{{.}}</p>{{end}}
       </div>
       <div class="field">
-        <input class="input target-input" type="number" name="target" min="1" max="9999" aria-label="目標値" placeholder="目標値">
+        <input class="input target-input" type="number" name="target" value="{{.NewTarget}}" min="1" max="9999" aria-label="目標値" placeholder="目標値"{{if .TargetError}} aria-invalid="true" aria-describedby="target-error"{{end}}>
+        {{with .TargetError}}<p class="field-error" id="target-error">{{.}}</p>{{end}}
       </div>
       <div class="field reward-field">
-        <input class="input" type="text" name="reward" aria-label="報酬" placeholder="報酬（任意）">
+        <input class="input" type="text" name="reward" value="{{.NewReward}}" aria-label="報酬" placeholder="報酬（任意）"{{if .RewardError}} aria-invalid="true" aria-describedby="reward-error"{{end}}>
+        {{with .RewardError}}<p class="field-error" id="reward-error">{{.}}</p>{{end}}
       </div>
       <button class="primary-btn" type="submit">追加</button>
     </form>
