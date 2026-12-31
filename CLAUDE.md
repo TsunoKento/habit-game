@@ -115,8 +115,8 @@ docker compose --profile dev logs web
 # 開発サーバ停止（-v は node_modules のボリュームも消す。./data の記録は消えない）
 docker compose --profile dev down -v
 
-# web/package.json の依存を変えた後の起動
-docker compose --profile dev up --build -V watch
+# web/package.json の依存を変えた後の起動（停止コマンドで古い node_modules を消してから実行する）
+docker compose --profile dev up --build watch
 ```
 
 > **注意**: 開発中は `watch` サービスを使う。React の変更は `web` サービス（`vite build --watch`）が `web/dist` にビルドし、それを検知した air が Go を作り直す。手動で `--build` し直す必要はないが、ブラウザの再読み込みは手動で行う。
