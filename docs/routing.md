@@ -1,6 +1,6 @@
 # API / ルーティング
 
-初期版はサーバレンダリングを前提とする。
+React に移した画面では React の `index.html` を返し、まだ移していない画面では Go がテンプレートから HTML を作って返す。どの画面が移行済みかは `docs/specification.md` の 10.8 を参照。
 
 | Method | Path | 用途 |
 |---|---|---|
@@ -18,7 +18,10 @@
 | POST | `/achievements` | 実績の追加 |
 | POST | `/achievements/:id/reward` | 報酬の変更 |
 | POST | `/achievements/:id/delete` | 実績の削除 |
+| GET | `/assets/*` | React のビルド結果（JavaScript など）の配信。ないファイルは 404 画面 |
 | GET | 上記以外のパス | 404 画面表示 |
+
+`index.html` には `Cache-Control: no-cache` を付け、更新がすぐ反映されるようにする。`/assets/` のファイルは、内容が変わると名前も変わるため、長くキャッシュさせる。
 
 すべての POST は、別オリジンのページから送信されたとき（`Sec-Fetch-Site` / `Origin` ヘッダで判定）、何も変更せず HTTP 403 を返す。どちらのヘッダもないリクエスト（`curl` などブラウザ以外からの送信）は拒否しない。
 
