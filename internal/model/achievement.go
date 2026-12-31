@@ -46,6 +46,8 @@ func (a Achievement) CurrentText() string {
 }
 
 type AchievementList struct {
+	// Habits are the habits that a new streak achievement can be for.
+	Habits     []Habit
 	Unachieved []Achievement
 	Achieved   []Achievement
 }

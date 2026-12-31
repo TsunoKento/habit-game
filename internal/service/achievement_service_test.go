@@ -50,8 +50,8 @@ func (m *achievementRepositoryMock) UpdateReward(_ context.Context, id int64, re
 	return m.err
 }
 
-func (m *achievementRepositoryMock) Create(_ context.Context, target int, reward string) error {
-	m.created = append(m.created, model.Achievement{Target: target, Reward: reward})
+func (m *achievementRepositoryMock) Create(_ context.Context, a model.Achievement) error {
+	m.created = append(m.created, a)
 	return m.err
 }
 
@@ -86,10 +86,22 @@ func (m streakCalculatorMock) Streak(_ context.Context, habitID int64) (int, err
 	return m.streaks[habitID], m.err
 }
 
+// activeHabitsMock is what FindAll returns.
+type activeHabitsMock struct {
+	habits []model.Habit
+	err    error
+}
+
+func (m activeHabitsMock) FindAll(context.Context) ([]model.Habit, error) {
+	return m.habits, m.err
+}
+
 // newAchievementService returns a service on which habit 1 has a streak of 5
 // days and habit 2 one of 30 days.
 func newAchievementService(repo *achievementRepositoryMock, exp expCalculatorMock) *service.AchievementService {
-	return service.NewAchievementService(repo, exp, streakCalculatorMock{streaks: map[int64]int{1: 5, 2: 30}})
+	return service.NewAchievementService(repo, exp,
+		streakCalculatorMock{streaks: map[int64]int{1: 5, 2: 30}},
+		activeHabitsMock{habits: []model.Habit{{ID: 1, Name: "早起き"}, {ID: 2, Name: "運動"}}})
 }
 
 func TestAchievementService_List(t *testing.T) {
@@ -110,6 +122,9 @@ func TestAchievementService_List(t *testing.T) {
 
 	if err != nil {
 		t.Fatalf("List: %v", err)
+	}
+	if len(got.Habits) != 2 || got.Habits[0].Name != "早起き" || got.Habits[1].Name != "運動" {
+		t.Errorf("Habits = %+v, want 早起き and 運動", got.Habits)
 	}
 	current := map[int64]int{}
 	for _, a := range got.Unachieved {
@@ -134,14 +149,16 @@ func TestAchievementService_List_ReturnsErrors(t *testing.T) {
 		repo    *achievementRepositoryMock
 		exp     expCalculatorMock
 		streaks streakCalculatorMock
+		habits  activeHabitsMock
 	}{
-		{"実績の取得に失敗", &achievementRepositoryMock{err: wantErr}, expCalculatorMock{level: 1}, streakCalculatorMock{}},
-		{"レベルの計算に失敗", &achievementRepositoryMock{unachieved: unachieved}, expCalculatorMock{err: wantErr}, streakCalculatorMock{}},
-		{"連続日数の計算に失敗", &achievementRepositoryMock{unachieved: unachieved}, expCalculatorMock{level: 1}, streakCalculatorMock{err: wantErr}},
+		{"実績の取得に失敗", &achievementRepositoryMock{err: wantErr}, expCalculatorMock{level: 1}, streakCalculatorMock{}, activeHabitsMock{}},
+		{"レベルの計算に失敗", &achievementRepositoryMock{unachieved: unachieved}, expCalculatorMock{err: wantErr}, streakCalculatorMock{}, activeHabitsMock{}},
+		{"連続日数の計算に失敗", &achievementRepositoryMock{unachieved: unachieved}, expCalculatorMock{level: 1}, streakCalculatorMock{err: wantErr}, activeHabitsMock{}},
+		{"習慣の取得に失敗", &achievementRepositoryMock{}, expCalculatorMock{level: 1}, streakCalculatorMock{}, activeHabitsMock{err: wantErr}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := service.NewAchievementService(tt.repo, tt.exp, tt.streaks).List(context.Background())
+			_, err := service.NewAchievementService(tt.repo, tt.exp, tt.streaks, tt.habits).List(context.Background())
 			if !errors.Is(err, wantErr) {
 				t.Errorf("List error = %v, want %v", err, wantErr)
 			}
@@ -152,24 +169,27 @@ func TestAchievementService_List_ReturnsErrors(t *testing.T) {
 func TestAchievementService_Add(t *testing.T) {
 	tests := []struct {
 		name       string
+		typ        string
+		habitID    int64
 		reward     string
 		wantReward string
 	}{
-		{"報酬あり", "旅行に行く", "旅行に行く"},
-		{"前後の空白を取り除く", " \t　旅行に 行く　\n", "旅行に 行く"},
-		{"報酬なし", "", ""},
-		{"空白だけの報酬", "　 ", ""},
+		{"連続日数", "streak", 1, "旅行に行く", "旅行に行く"},
+		{"報酬あり", "level", 0, "旅行に行く", "旅行に行く"},
+		{"前後の空白を取り除く", "level", 0, " \t　旅行に 行く　\n", "旅行に 行く"},
+		{"報酬なし", "level", 0, "", ""},
+		{"空白だけの報酬", "level", 0, "　 ", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &achievementRepositoryMock{}
 			svc := newAchievementService(repo, expCalculatorMock{level: 12})
 
-			if err := svc.Add(context.Background(), model.AchievementTypeLevel, 100, tt.reward); err != nil {
+			if err := svc.Add(context.Background(), model.Achievement{Type: tt.typ, HabitID: tt.habitID, Target: 100, Reward: tt.reward}); err != nil {
 				t.Fatalf("Add: %v", err)
 			}
 
-			if want := (model.Achievement{Target: 100, Reward: tt.wantReward}); len(repo.created) != 1 || repo.created[0] != want {
+			if want := (model.Achievement{Type: tt.typ, HabitID: tt.habitID, Target: 100, Reward: tt.wantReward}); len(repo.created) != 1 || repo.created[0] != want {
 				t.Errorf("created = %+v, want %+v", repo.created, want)
 			}
 		})
@@ -180,7 +200,7 @@ func TestAchievementService_Add_ReturnsErrors(t *testing.T) {
 	wantErr := errors.New("db down")
 	svc := newAchievementService(&achievementRepositoryMock{err: wantErr}, expCalculatorMock{level: 1})
 
-	if err := svc.Add(context.Background(), model.AchievementTypeLevel, 100, ""); !errors.Is(err, wantErr) {
+	if err := svc.Add(context.Background(), model.Achievement{Type: model.AchievementTypeLevel, Target: 100}); !errors.Is(err, wantErr) {
 		t.Errorf("Add error = %v, want %v", err, wantErr)
 	}
 }
@@ -208,7 +228,7 @@ func TestAchievementService_Add_RejectsInvalidInput(t *testing.T) {
 			repo := &achievementRepositoryMock{}
 			svc := newAchievementService(repo, expCalculatorMock{level: 12})
 
-			err := svc.Add(context.Background(), tt.typ, tt.target, tt.reward)
+			err := svc.Add(context.Background(), model.Achievement{Type: tt.typ, Target: tt.target, Reward: tt.reward})
 
 			var got *service.AchievementInputError
 			if !errors.As(err, &got) {
@@ -239,7 +259,7 @@ func TestAchievementService_Add_AcceptsBoundaryValues(t *testing.T) {
 			repo := &achievementRepositoryMock{}
 			svc := newAchievementService(repo, expCalculatorMock{level: 12})
 
-			if err := svc.Add(context.Background(), model.AchievementTypeLevel, tt.target, tt.reward); err != nil {
+			if err := svc.Add(context.Background(), model.Achievement{Type: model.AchievementTypeLevel, Target: tt.target, Reward: tt.reward}); err != nil {
 				t.Fatalf("Add: %v", err)
 			}
 			if len(repo.created) != 1 {
@@ -253,7 +273,7 @@ func TestAchievementService_Add_ReturnsLevelError(t *testing.T) {
 	wantErr := errors.New("db down")
 	svc := newAchievementService(&achievementRepositoryMock{}, expCalculatorMock{err: wantErr})
 
-	if err := svc.Add(context.Background(), model.AchievementTypeLevel, 100, ""); !errors.Is(err, wantErr) {
+	if err := svc.Add(context.Background(), model.Achievement{Type: model.AchievementTypeLevel, Target: 100}); !errors.Is(err, wantErr) {
 		t.Errorf("Add error = %v, want %v", err, wantErr)
 	}
 }

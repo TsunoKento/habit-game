@@ -19,7 +19,7 @@ import (
 type achievementServiceStub struct {
 	list  model.AchievementList
 	err   error
-	addFn func(ctx context.Context, typ string, target int, reward string) error
+	addFn func(ctx context.Context, a model.Achievement) error
 
 	updateRewardFn func(ctx context.Context, id int64, reward string) error
 	deleteFn       func(ctx context.Context, id int64) error
@@ -46,8 +46,8 @@ func (s achievementServiceStub) UpdateReward(ctx context.Context, id int64, rewa
 	return s.updateRewardFn(ctx, id, reward)
 }
 
-func (s achievementServiceStub) Add(ctx context.Context, typ string, target int, reward string) error {
-	return s.addFn(ctx, typ, target, reward)
+func (s achievementServiceStub) Add(ctx context.Context, a model.Achievement) error {
+	return s.addFn(ctx, a)
 }
 
 func (s achievementServiceStub) List(context.Context) (*model.AchievementList, error) {
@@ -132,35 +132,47 @@ func TestGetAchievements_Returns500WhenServiceFails(t *testing.T) {
 }
 
 func TestGetAchievements_HasAddForm(t *testing.T) {
-	body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements")
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Habits: []model.Habit{{ID: 1, Name: "早起き"}, {ID: 3, Name: "運動"}},
+	}})
+
+	body := getBody(t, h, "/achievements")
 
 	assertInOrder(t, body,
 		`<form class="add-form" method="post" action="/achievements"`,
 		`name="type"`, `<option value="level">総合レベル</option>`,
+		`<option value="streak:1">「早起き」の連続日数</option>`, `<option value="streak:3">「運動」の連続日数</option>`,
 		`name="target"`, `name="reward"`, `<button class="primary-btn" type="submit">追加</button>`)
 }
 
 func TestPostAchievements_AddsAndRedirects(t *testing.T) {
-	var gotType, gotReward string
-	var gotTarget int
-	h := newAchievementHandler(achievementServiceStub{
-		addFn: func(_ context.Context, typ string, target int, reward string) error {
-			gotType, gotTarget, gotReward = typ, target, reward
-			return nil
-		},
-	})
+	tests := []struct {
+		typ  string // as submitted by the form
+		want model.Achievement
+	}{
+		{"level", model.Achievement{Type: "level", Target: 100, Reward: "旅行に行く"}},
+		{"streak:3", model.Achievement{Type: "streak", HabitID: 3, Target: 100, Reward: "旅行に行く"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			var got model.Achievement
+			h := newAchievementHandler(achievementServiceStub{
+				addFn: func(_ context.Context, a model.Achievement) error { got = a; return nil },
+			})
 
-	w := postForm(h, "/achievements", "type=level&target=100&reward=旅行に行く")
+			w := postForm(h, "/achievements", "type="+tt.typ+"&target=100&reward=旅行に行く")
 
-	assertRedirect(t, w, "/achievements?notice=added")
-	if gotType != "level" || gotTarget != 100 || gotReward != "旅行に行く" {
-		t.Errorf("Add called with (%q, %d, %q), want (level, 100, 旅行に行く)", gotType, gotTarget, gotReward)
+			assertRedirect(t, w, "/achievements?notice=added")
+			if got != tt.want {
+				t.Errorf("Add called with %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 
 func TestPostAchievements_ErrorStatus(t *testing.T) {
 	h := newAchievementHandler(achievementServiceStub{
-		addFn: func(context.Context, string, int, string) error { return errors.New("db down") },
+		addFn: func(context.Context, model.Achievement) error { return errors.New("db down") },
 	})
 
 	if w := postForm(h, "/achievements", "type=level&target=100"); w.Code != http.StatusInternalServerError {
@@ -206,7 +218,7 @@ func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newAchievementHandler(achievementServiceStub{
 				list:  model.AchievementList{Unachieved: []model.Achievement{{ID: 1, Target: 77}}},
-				addFn: func(context.Context, string, int, string) error { return tt.err },
+				addFn: func(context.Context, model.Achievement) error { return tt.err },
 			})
 
 			w := postForm(h, "/achievements", "type=level&target=abc&reward=旅行に行く")
@@ -229,8 +241,8 @@ func TestPostAchievements_TreatsNonIntegerTargetAsOutOfRange(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			var got int
 			h := newAchievementHandler(achievementServiceStub{
-				addFn: func(_ context.Context, _ string, target int, _ string) error {
-					got = target
+				addFn: func(_ context.Context, a model.Achievement) error {
+					got = a.Target
 					return &service.AchievementInputError{Target: service.ErrTargetOutOfRange}
 				},
 			})

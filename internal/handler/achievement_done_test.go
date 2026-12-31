@@ -32,9 +32,10 @@ func newAppHandler(t *testing.T, wrap func(handler.AchievementService) handler.A
 
 	records := repository.NewDailyRecord(conn)
 	expService := service.NewExpService(records)
+	habitService := service.NewHabitService(repository.NewSQLiteHabitRepository(conn))
 	doneService := service.NewHabitDone(records, nil)
 	var achievements handler.AchievementService = service.NewAchievementService(
-		repository.NewSQLiteAchievementRepository(conn), expService, doneService)
+		repository.NewSQLiteAchievementRepository(conn), expService, doneService, habitService)
 	if wrap != nil {
 		achievements = wrap(achievements)
 	}
@@ -42,7 +43,7 @@ func newAppHandler(t *testing.T, wrap func(handler.AchievementService) handler.A
 		Tmpl:               template.Must(template.ParseFS(templates.FS, "index.html")),
 		DayTmpl:            template.Must(template.ParseFS(templates.FS, "day.html")),
 		AchievementsTmpl:   template.Must(template.ParseFS(templates.FS, "achievements.html")),
-		Service:            service.NewHabitService(repository.NewSQLiteHabitRepository(conn)),
+		Service:            habitService,
 		DoneService:        doneService,
 		ExpService:         expService,
 		AchievementService: achievements,

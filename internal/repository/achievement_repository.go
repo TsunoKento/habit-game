@@ -25,10 +25,12 @@ func NewSQLiteAchievementRepository(db *sql.DB) *SQLiteAchievementRepository {
 	return &SQLiteAchievementRepository{db: db}
 }
 
-// Create adds an unachieved achievement for reaching the total level target.
-func (r *SQLiteAchievementRepository) Create(ctx context.Context, target int, reward string) error {
+// Create adds an unachieved achievement with the type, habit, target and
+// reward of a.
+func (r *SQLiteAchievementRepository) Create(ctx context.Context, a model.Achievement) error {
 	if _, err := r.db.ExecContext(ctx,
-		`INSERT INTO achievements (type, target, reward) VALUES ('level', ?, ?)`, target, reward,
+		`INSERT INTO achievements (type, habit_id, target, reward) VALUES (?, NULLIF(?, 0), ?, ?)`,
+		a.Type, a.HabitID, a.Target, a.Reward,
 	); err != nil {
 		return fmt.Errorf("insert achievement: %w", err)
 	}

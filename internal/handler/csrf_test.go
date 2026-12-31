@@ -51,7 +51,7 @@ func newChangeCountingHandler(changes *int) http.Handler {
 		},
 		ExpService: expServiceStub{},
 		AchievementService: achievementServiceStub{
-			addFn:          func(context.Context, string, int, string) error { *changes++; return nil },
+			addFn:          func(context.Context, model.Achievement) error { *changes++; return nil },
 			updateRewardFn: func(context.Context, int64, string) error { *changes++; return nil },
 			deleteFn:       changeByID,
 		},

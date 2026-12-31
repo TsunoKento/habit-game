@@ -41,7 +41,7 @@ func main() {
 	expService := service.NewExpService(dailyRecordRepo)
 	historyService := service.NewHistoryService(habitService, dailyRecordRepo, nil)
 
-	achievementService := service.NewAchievementService(repository.NewSQLiteAchievementRepository(conn), expService, habitDoneService)
+	achievementService := service.NewAchievementService(repository.NewSQLiteAchievementRepository(conn), expService, habitDoneService, habitService)
 
 	h := handler.New(handler.Deps{
 		Tmpl:               indexTmpl,

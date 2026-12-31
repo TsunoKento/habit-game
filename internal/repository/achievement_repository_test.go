@@ -120,15 +120,23 @@ func TestAchievementRepository_Create_AddsUnachievedAchievement(t *testing.T) {
 	repo, _ := newAchievementRepository(t)
 	ctx := context.Background()
 
-	if err := repo.Create(ctx, 100, "旅行に行く"); err != nil {
-		t.Fatalf("Create: %v", err)
+	for _, a := range []model.Achievement{
+		{Type: model.AchievementTypeLevel, Target: 100, Reward: "旅行に行く"},
+		{Type: model.AchievementTypeStreak, HabitID: 1, Target: 30},
+	} {
+		if err := repo.Create(ctx, a); err != nil {
+			t.Fatalf("Create(%+v): %v", a, err)
+		}
 	}
 
 	got, err := repo.FindUnachieved(ctx)
 	if err != nil {
 		t.Fatalf("FindUnachieved: %v", err)
 	}
-	want := []model.Achievement{{ID: 1, Type: model.AchievementTypeLevel, Target: 100, Reward: "旅行に行く"}}
+	want := []model.Achievement{
+		{ID: 1, Type: model.AchievementTypeLevel, Target: 100, Reward: "旅行に行く"},
+		{ID: 2, Type: model.AchievementTypeStreak, HabitID: 1, HabitName: "早起き", Target: 30},
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("FindUnachieved = %+v, want %+v", got, want)
 	}

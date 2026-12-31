@@ -41,7 +41,7 @@ func (e *AchievementInputError) Error() string {
 }
 
 type achievementRepository interface {
-	Create(ctx context.Context, target int, reward string) error
+	Create(ctx context.Context, a model.Achievement) error
 	RequireUnachieved(ctx context.Context, id int64) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
 	Delete(ctx context.Context, id int64) error
@@ -62,14 +62,15 @@ type AchievementService struct {
 	repo    achievementRepository
 	exp     expCalculator
 	streaks streakCalculator
+	habits  habitFinder
 }
 
-func NewAchievementService(repo achievementRepository, exp expCalculator, streaks streakCalculator) *AchievementService {
-	return &AchievementService{repo: repo, exp: exp, streaks: streaks}
+func NewAchievementService(repo achievementRepository, exp expCalculator, streaks streakCalculator, habits habitFinder) *AchievementService {
+	return &AchievementService{repo: repo, exp: exp, streaks: streaks, habits: habits}
 }
 
 // List returns every achievement, the unachieved ones with their current
-// values.
+// values, and the habits to choose from when adding one.
 func (s *AchievementService) List(ctx context.Context) (*model.AchievementList, error) {
 	unachieved, err := s.findUnachieved(ctx)
 	if err != nil {
@@ -82,7 +83,11 @@ func (s *AchievementService) List(ctx context.Context) (*model.AchievementList, 
 	for i := range achieved {
 		achieved[i].AchievedDate = dateKey(achieved[i].AchievedAt)
 	}
-	return &model.AchievementList{Unachieved: unachieved, Achieved: achieved}, nil
+	habits, err := s.habits.FindAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find habits: %w", err)
+	}
+	return &model.AchievementList{Habits: habits, Unachieved: unachieved, Achieved: achieved}, nil
 }
 
 // findUnachieved returns the unachieved achievements with their current values.
@@ -116,30 +121,30 @@ func (s *AchievementService) currentValue(ctx context.Context, typ string, habit
 	return exp.Level, nil
 }
 
-// Add adds an achievement of the given type. Invalid input is reported as an
-// *AchievementInputError.
-func (s *AchievementService) Add(ctx context.Context, typ string, target int, reward string) error {
+// Add adds an unachieved achievement with the type, habit, target and reward
+// of a. Invalid input is reported as an *AchievementInputError.
+func (s *AchievementService) Add(ctx context.Context, a model.Achievement) error {
 	exp, err := s.exp.Calculate(ctx)
 	if err != nil {
 		return fmt.Errorf("calculate level: %w", err)
 	}
 
 	var invalid AchievementInputError
-	if typ != model.AchievementTypeLevel {
+	if a.Type != model.AchievementTypeLevel && a.Type != model.AchievementTypeStreak {
 		invalid.Type = ErrAchievementTypeInvalid
 	}
 	switch {
-	case target < 1 || target > maxAchievementTarget:
+	case a.Target < 1 || a.Target > maxAchievementTarget:
 		invalid.Target = ErrTargetOutOfRange
-	case target <= exp.Level:
+	case a.Type == model.AchievementTypeLevel && a.Target <= exp.Level:
 		invalid.Target = ErrTargetAlreadyReached
 	}
-	reward, invalid.Reward = normalizeReward(reward)
+	a.Reward, invalid.Reward = normalizeReward(a.Reward)
 	if invalid != (AchievementInputError{}) {
 		return &invalid
 	}
 
-	if err := s.repo.Create(ctx, target, reward); err != nil {
+	if err := s.repo.Create(ctx, a); err != nil {
 		return fmt.Errorf("create achievement: %w", err)
 	}
 	return nil
