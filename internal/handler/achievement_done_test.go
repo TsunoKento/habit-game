@@ -158,7 +158,7 @@ func TestPostDone_KeepsStreakAchievedAfterItIsBroken(t *testing.T) {
 	execSQL(t, conn, `INSERT INTO achievements (id, type, habit_id, target, reward, achieved_at) VALUES
 		(1, 'streak', 1, 7, '', '2026-01-01 00:00:00')`)
 
-	postForm(h, "/habits/1/done", "")
+	assertRedirect(t, postForm(h, "/habits/1/done", ""), "/")
 
 	assertInOrder(t, getBody(t, h, "/achievements"),
 		"未達成の実績がありません", "達成済み", "「早起き」を7日連続で達成", "2026-01-01 に達成")
