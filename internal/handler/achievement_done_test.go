@@ -1,7 +1,9 @@
 package handler_test
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -161,4 +163,45 @@ func TestAchievedParam_Returns500WhenServiceFails(t *testing.T) {
 			t.Errorf("%s: expected status 500, got %d", page, w.Code)
 		}
 	}
+}
+
+// failingOnceAchievements fails the first judgement.
+type failingOnceAchievements struct {
+	handler.AchievementService
+	failed bool
+}
+
+func (s *failingOnceAchievements) AchieveReached(ctx context.Context) ([]int64, error) {
+	if !s.failed {
+		s.failed = true
+		return nil, errors.New("db down")
+	}
+	return s.AchievementService.AchieveReached(ctx)
+}
+
+func TestPostDone_KeepsRecordWhenJudgementFailsAndJudgesAgainNextTime(t *testing.T) {
+	h, conn := newAppHandler(t, func(s handler.AchievementService) handler.AchievementService {
+		return &failingOnceAchievements{AchievementService: s}
+	})
+	execSQL(t, conn, `
+		INSERT INTO daily_records (habit_id, date, exp_earned) VALUES (2, '2026-01-01', 67);
+		INSERT INTO achievements (id, type, target, reward) VALUES (1, 'level', 2, '')`)
+
+	w := postForm(h, "/habits/1/done", "")
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", w.Code)
+	}
+	var records int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM daily_records WHERE habit_id = 1`).Scan(&records); err != nil {
+		t.Fatalf("count records: %v", err)
+	}
+	if records != 1 {
+		t.Errorf("%d records of habit 1, want 1", records)
+	}
+	if got := achievedOn(t, conn, 1); got != "" {
+		t.Errorf("achieved on %q, want it unachieved", got)
+	}
+
+	assertRedirect(t, postForm(h, "/habits/3/done", ""), "/?achieved=1")
 }
