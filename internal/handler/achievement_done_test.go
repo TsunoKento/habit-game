@@ -164,6 +164,20 @@ func TestPostDone_KeepsStreakAchievedAfterItIsBroken(t *testing.T) {
 		"未達成の実績がありません", "達成済み", "「早起き」を7日連続で達成", "2026-01-01 に達成")
 }
 
+func TestPostDone_DoesNotJudgeStreaksOfDeletedHabits(t *testing.T) {
+	h, conn := newAppHandler(t, nil)
+	recordDone(t, conn, 1, 1, 2, 3)
+	execSQL(t, conn, `
+		INSERT INTO achievements (id, type, habit_id, target, reward) VALUES (1, 'streak', 1, 3, '');
+		UPDATE habits SET deleted_at = '2026-01-01 00:00:00' WHERE id = 1`)
+
+	assertRedirect(t, postForm(h, "/habits/2/done", ""), "/")
+
+	if got := achievedOn(t, conn, 1); got != "" {
+		t.Errorf("achieved on %q, want it unachieved", got)
+	}
+}
+
 func TestPostDone_ShowsAchievedAchievementsOnTheNextPage(t *testing.T) {
 	tests := []struct {
 		path         string

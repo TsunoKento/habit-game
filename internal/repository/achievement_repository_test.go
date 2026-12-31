@@ -116,6 +116,34 @@ func TestAchievementRepository_Find_ReturnsCurrentHabitNameOfStreaks(t *testing.
 	}
 }
 
+func TestAchievementRepository_Find_LeavesOutUnachievedOnesOfDeletedHabits(t *testing.T) {
+	repo, conn := newAchievementRepository(t)
+	mustExec(t, conn, `
+		INSERT INTO achievements (id, type, habit_id, target, reward, achieved_at) VALUES
+			(1, 'streak', 1, 30, '', NULL),
+			(2, 'streak', 1, 7, '', '2026-01-01 00:00:00'),
+			(3, 'streak', 2, 30, '', NULL);
+		UPDATE habits SET deleted_at = '2026-01-02 00:00:00' WHERE id = 1;
+		INSERT INTO habits (name, exp_per_done) VALUES ('早起き', 1)`)
+	ctx := context.Background()
+
+	unachieved, err := repo.FindUnachieved(ctx)
+	if err != nil {
+		t.Fatalf("FindUnachieved: %v", err)
+	}
+	if ids := achievementIDs(unachieved); !slices.Equal(ids, []int64{3}) {
+		t.Errorf("unachieved ids = %v, want [3]", ids)
+	}
+
+	achieved, err := repo.FindAchieved(ctx)
+	if err != nil {
+		t.Fatalf("FindAchieved: %v", err)
+	}
+	if len(achieved) != 1 || achieved[0].ID != 2 || achieved[0].HabitName != "早起き" {
+		t.Errorf("achieved = %+v, want achievement 2 of 早起き", achieved)
+	}
+}
+
 func TestAchievementRepository_Create_AddsUnachievedAchievement(t *testing.T) {
 	repo, _ := newAchievementRepository(t)
 	ctx := context.Background()

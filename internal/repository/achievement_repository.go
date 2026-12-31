@@ -39,9 +39,9 @@ func (r *SQLiteAchievementRepository) Create(ctx context.Context, a model.Achiev
 }
 
 // FindUnachieved returns the unachieved achievements in the order they were
-// added.
+// added, without those of deleted habits.
 func (r *SQLiteAchievementRepository) FindUnachieved(ctx context.Context) ([]model.Achievement, error) {
-	return r.find(ctx, `WHERE a.achieved_at IS NULL ORDER BY a.id`)
+	return r.find(ctx, `WHERE a.achieved_at IS NULL AND h.deleted_at IS NULL ORDER BY a.id`)
 }
 
 // FindAchieved returns the achieved achievements, most recently achieved
