@@ -27,27 +27,34 @@ var postRoutes = []struct {
 	{"/days/2026-01-01/habits/1/done", "", "/days/2026-01-01"},
 	{"/settings", "name_1=早起き&exp_1=100", "/settings?notice=saved"},
 	{"/settings/distribute", "", "/settings?notice=distributed"},
+	{"/achievements", "type=level&target=100", "/achievements?notice=added"},
+	{"/achievements/1/reward", "reward=旅行", "/achievements?notice=saved"},
+	{"/achievements/1/delete", "", "/achievements?notice=deleted"},
 }
 
 // newChangeCountingHandler returns a handler whose services count the calls
 // that change data in changes.
 func newChangeCountingHandler(changes *int) http.Handler {
-	changeHabit := func(context.Context, int64) error { *changes++; return nil }
+	changeByID := func(context.Context, int64) error { *changes++; return nil }
 	return handler.New(handler.Deps{
 		SettingsTmpl: template.Must(template.ParseFS(templates.FS, "settings.html")),
 		Service: &mockHabitService{
 			habits:       []model.Habit{{ID: 1, Name: "早起き", ExpPerDone: 100}},
 			addFn:        func(context.Context, string) error { *changes++; return nil },
-			deleteFn:     changeHabit,
+			deleteFn:     changeByID,
 			settingsFn:   func(context.Context, []model.Habit) error { *changes++; return nil },
 			distributeFn: func(context.Context) error { *changes++; return nil },
 		},
 		DoneService: habitDoneServiceStub{
-			markDoneFn:   changeHabit,
+			markDoneFn:   changeByID,
 			markDoneOnFn: func(context.Context, int64, time.Time) error { *changes++; return nil },
 		},
-		ExpService:         expServiceStub{},
-		AchievementService: achievementServiceStub{},
+		ExpService: expServiceStub{},
+		AchievementService: achievementServiceStub{
+			addFn:          func(context.Context, string, int, string) error { *changes++; return nil },
+			updateRewardFn: func(context.Context, int64, string) error { *changes++; return nil },
+			deleteFn:       changeByID,
+		},
 	})
 }
 
