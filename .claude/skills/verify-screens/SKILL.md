@@ -68,15 +68,15 @@ for errors at the same time: it is cleared each time a page loads. The 404 for
 
 | Flow | Action | Expected |
 |---|---|---|
-| Done | On `/`, press 「達成する」 for one habit | Its name turns gray and its button is replaced by the text 「達成済み」, its streak is 1日連続, and the total EXP rises by its base EXP |
+| Done | On `/`, press 「達成する」 for one habit other than 早起き, which the Streak achievement flow needs undone | Its name turns gray and its button is replaced by the text 「達成済み」, its streak is 1日連続, and the total EXP rises by its base EXP |
 | History | Open `/history`, then the link of last month | At first the current month is bold and today's row has ○ for that habit and - for the others. Then last month is bold and its rows run from its last day to its 1st |
-| Settings | On `/settings`, rename a habit, change the EXP values keeping the total at 100 without raising the one of the habit already done (the Achieved flow could not reach level 2 today otherwise), and press 「保存」 | 「保存しました」 appears, and the new values are still there after reopening the page |
+| Settings | On `/settings`, rename the habit already done, move some of its EXP to the third habit, leaving 早起き as it is (otherwise level 2 is reached before the Achieved flow, or not at all today), and press 「保存」 | 「保存しました」 appears, and the new values are still there after reopening the page |
 | Settings error | Save with a total other than 100 | An error appears under the total, the typed values remain, and reopening the page shows the previously saved values |
 | Achievements | On `/achievements`, add 総合レベル 2 with a reward, change the reward, and add one more and delete it | 「追加しました」, 「保存しました」 and 「削除しました」 appear in turn, and one achievement with the new reward is left under 未達成 |
 | Achievement error | On `/achievements`, add one with the target 1 | 「すでに達成しています」 appears under the target, and the typed values remain |
+| Streak achievement | On `/achievements`, choose 「早起き」の連続日数 as the condition and add one with the target 1, then press 「達成する」 for it on `/` | It is listed as 「「早起き」を1日連続で達成」 with 「現在 0日連続」. After the press, 「実績を達成しました: 「早起き」を1日連続で達成」 appears above the habits |
 | Achieved | On `/`, press 「達成する」 until the total level is 2 | 「実績を達成しました: 総合 Lv.2 に到達（報酬: …）」 appears above the habits, and `/achievements` lists it under 達成済み with today's date |
-| Streak achievement | On `/achievements`, choose 「早起き」の連続日数 as the condition and add one with the target 1 before 早起き is done, then press 「達成する」 for it on `/` | It is listed as 「「早起き」を1日連続で達成」 with 「現在 0日連続」. After the press, 「実績を達成しました: 「早起き」を1日連続で達成」 appears above the habits |
-| Delete a habit | Add a streak achievement for another habit, then press 「削除」 for that habit on `/settings` | The dialog says that its unachieved achievements (1件) are hidden too. After accepting, the achievement is no longer on `/achievements` |
+| Delete a habit | On `/achievements`, add one for the streak of a habit other than 早起き with the target 2 (all are done today by now), then press 「削除」 for that habit on `/settings` | The dialog says that its unachieved achievements (1件) are hidden too. After accepting, the achievement is no longer on `/achievements` |
 
 Then operate whatever the branch changed (`git diff origin/main...HEAD` and
 uncommitted changes), taking the expected result from `docs/specification.md`.
