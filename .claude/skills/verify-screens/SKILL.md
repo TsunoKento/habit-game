@@ -122,7 +122,7 @@ p screenshot --full-page --filename="$SHOTS/dashboard.png"
 
 Open every image with the Read tool and compare it with:
 
-- 「フロントエンドデザイン方針」 in `CLAUDE.md`: layout, colors, typography
+- `docs/design.md`: layout, colors, typography
 - 「画面要件」 in `docs/specification.md`: every item listed for the screen is
   there
 
