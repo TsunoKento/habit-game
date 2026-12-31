@@ -164,18 +164,11 @@ func TestOpen_SeedNotDuplicated(t *testing.T) {
 
 func TestOpen_Migration004_BackfillsExpEarned(t *testing.T) {
 	// マイグレーション 001-003 のみで開き、旧スキーマ相当の daily_records を投入する。
-	preFS := fstest.MapFS{}
-	for _, name := range []string{
+	preFS := pickMigrations(t,
 		"001_initial_schema.sql",
 		"002_seed_habits.sql",
 		"003_update_exp_per_done.sql",
-	} {
-		data, err := fs.ReadFile(migrations.FS, name)
-		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
-		}
-		preFS[name] = &fstest.MapFile{Data: data}
-	}
+	)
 
 	const dsn = "file:testmig004?mode=memory&cache=shared"
 
@@ -232,20 +225,13 @@ func TestOpen_CloseIsIdempotent(t *testing.T) {
 
 func TestOpen_Migration006_AddsAchievementsAndKeepsExistingData(t *testing.T) {
 	// 006 を適用する前の DB に、使用中のデータを用意する。
-	preFS := fstest.MapFS{}
-	for _, name := range []string{
+	preFS := pickMigrations(t,
 		"001_initial_schema.sql",
 		"002_seed_habits.sql",
 		"003_update_exp_per_done.sql",
 		"004_add_exp_earned_to_daily_records.sql",
 		"005_add_deleted_at_to_habits.sql",
-	} {
-		data, err := fs.ReadFile(migrations.FS, name)
-		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
-		}
-		preFS[name] = &fstest.MapFile{Data: data}
-	}
+	)
 
 	const dsn = "file:testmig006?mode=memory&cache=shared"
 
@@ -338,4 +324,19 @@ func dumpRows(t *testing.T, conn *sql.DB, query string) string {
 		t.Fatalf("rows error: %v", err)
 	}
 	return dump.String()
+}
+
+// pickMigrations returns only the named migrations, for opening a database as
+// it was before the later ones.
+func pickMigrations(t *testing.T, names ...string) fstest.MapFS {
+	t.Helper()
+	picked := fstest.MapFS{}
+	for _, name := range names {
+		data, err := fs.ReadFile(migrations.FS, name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		picked[name] = &fstest.MapFile{Data: data}
+	}
+	return picked
 }
