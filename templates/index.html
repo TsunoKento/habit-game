@@ -104,6 +104,12 @@
       color: #9ca3af;
     }
 
+    .done-label {
+      flex-shrink: 0;
+      font-size: 0.75rem;
+      color: #9ca3af;
+    }
+
     .check-btn {
       flex-shrink: 0;
       padding: 6px 14px;
@@ -111,33 +117,16 @@
       font-weight: 700;
       cursor: pointer;
       border: none;
-    }
-
-    .check-btn:not(.undo-btn) {
       background: #2563eb;
       color: #fff;
     }
 
-    .check-btn:not(.undo-btn):hover {
+    .check-btn:hover {
       background: #1d4ed8;
     }
 
-    .check-btn:not(.undo-btn):focus-visible {
+    .check-btn:focus-visible {
       outline: 2px solid #2563eb;
-      outline-offset: 2px;
-    }
-
-    .undo-btn {
-      background: transparent;
-      color: #4b5563;
-    }
-
-    .undo-btn:hover {
-      color: #1f2937;
-    }
-
-    .undo-btn:focus-visible {
-      outline: 2px solid #4b5563;
       outline-offset: 2px;
     }
 
@@ -163,9 +152,7 @@
           <span class="habit-meta">{{.Streak}}日連続</span>
         </div>
         {{if .Done}}
-        <form method="post" action="/habits/{{.ID}}/undone">
-          <button class="check-btn undo-btn">取り消す</button>
-        </form>
+        <span class="done-label">達成済み</span>
         {{else}}
         <form method="post" action="/habits/{{.ID}}/done">
           <button class="check-btn">達成する</button>

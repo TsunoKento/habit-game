@@ -13,7 +13,6 @@ type dailyRecordRepository interface {
 	FindDoneHabitIDsByDate(ctx context.Context, date string) (map[int64]bool, error)
 	FindDatesByHabitID(ctx context.Context, habitID int64) ([]string, error)
 	Create(ctx context.Context, habitID int64, date string) error
-	DeleteByHabitAndDate(ctx context.Context, habitID int64, date string) error
 }
 
 type HabitDone struct {
@@ -81,13 +80,6 @@ func (s *HabitDone) MarkDoneOn(ctx context.Context, habitID int64, date time.Tim
 	}
 	if err := s.repo.Create(ctx, habitID, day); err != nil {
 		return fmt.Errorf("create daily record: %w", err)
-	}
-	return nil
-}
-
-func (s *HabitDone) MarkUndone(ctx context.Context, habitID int64) error {
-	if err := s.repo.DeleteByHabitAndDate(ctx, habitID, s.today()); err != nil {
-		return fmt.Errorf("delete daily record: %w", err)
 	}
 	return nil
 }

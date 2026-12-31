@@ -24,7 +24,6 @@ var postRoutes = []struct {
 	{"/habits", "name=読書", "/settings?notice=added"},
 	{"/habits/1/delete", "", "/settings?notice=deleted"},
 	{"/habits/1/done", "", "/"},
-	{"/habits/1/undone", "", "/"},
 	{"/days/2026-01-01/habits/1/done", "", "/days/2026-01-01"},
 	{"/settings", "name_1=早起き&exp_1=100", "/settings?notice=saved"},
 	{"/settings/distribute", "", "/settings?notice=distributed"},
@@ -45,7 +44,6 @@ func newChangeCountingHandler(changes *int) http.Handler {
 		},
 		DoneService: habitDoneServiceStub{
 			markDoneFn:   changeHabit,
-			markUndoneFn: changeHabit,
 			markDoneOnFn: func(context.Context, int64, time.Time) error { *changes++; return nil },
 		},
 		ExpService: expServiceStub{},
