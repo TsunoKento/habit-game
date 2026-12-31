@@ -23,6 +23,15 @@ type achievementServiceStub struct {
 
 	updateRewardFn func(ctx context.Context, id int64, reward string) error
 	deleteFn       func(ctx context.Context, id int64) error
+
+	achieveReachedFn func(ctx context.Context) ([]int64, error)
+}
+
+func (s achievementServiceStub) AchieveReached(ctx context.Context) ([]int64, error) {
+	if s.achieveReachedFn != nil {
+		return s.achieveReachedFn(ctx)
+	}
+	return nil, nil
 }
 
 func (s achievementServiceStub) Delete(ctx context.Context, id int64) error {

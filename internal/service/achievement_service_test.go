@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,13 @@ type achievementRepositoryMock struct {
 	// rewards are the updated rewards, keyed by achievement id.
 	rewards map[int64]string
 	deleted []int64
+
+	// achieveLevelFn is what AchieveLevel calls.
+	achieveLevelFn func(level int) ([]int64, error)
+}
+
+func (m *achievementRepositoryMock) AchieveLevel(_ context.Context, level int) ([]int64, error) {
+	return m.achieveLevelFn(level)
 }
 
 func (m *achievementRepositoryMock) Delete(_ context.Context, id int64) error {
@@ -278,5 +286,35 @@ func TestAchievementService_Delete(t *testing.T) {
 	repo.err = service.ErrAchievementNotFound
 	if err := svc.Delete(context.Background(), 3); !errors.Is(err, service.ErrAchievementNotFound) {
 		t.Errorf("Delete error = %v, want %v", err, service.ErrAchievementNotFound)
+	}
+}
+
+func TestAchievementService_AchieveReached_UsesCurrentLevel(t *testing.T) {
+	var gotLevel int
+	repo := &achievementRepositoryMock{achieveLevelFn: func(level int) ([]int64, error) {
+		gotLevel = level
+		return []int64{2, 5}, nil
+	}}
+
+	got, err := service.NewAchievementService(repo, expCalculatorMock{level: 13}).AchieveReached(context.Background())
+
+	if err != nil {
+		t.Fatalf("AchieveReached: %v", err)
+	}
+	if gotLevel != 13 {
+		t.Errorf("AchieveLevel called with %d, want 13", gotLevel)
+	}
+	if !slices.Equal(got, []int64{2, 5}) {
+		t.Errorf("AchieveReached = %v, want [2 5]", got)
+	}
+}
+
+func TestAchievementService_AchieveReached_ReturnsErrors(t *testing.T) {
+	wantErr := errors.New("db down")
+	repo := &achievementRepositoryMock{achieveLevelFn: func(int) ([]int64, error) { return nil, wantErr }}
+	for _, exp := range []expCalculatorMock{{level: 1}, {err: wantErr}} {
+		if _, err := service.NewAchievementService(repo, exp).AchieveReached(context.Background()); !errors.Is(err, wantErr) {
+			t.Errorf("AchieveReached error = %v, want %v", err, wantErr)
+		}
 	}
 }

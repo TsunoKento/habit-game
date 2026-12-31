@@ -46,7 +46,8 @@ func newChangeCountingHandler(changes *int) http.Handler {
 			markDoneFn:   changeHabit,
 			markDoneOnFn: func(context.Context, int64, time.Time) error { *changes++; return nil },
 		},
-		ExpService: expServiceStub{},
+		ExpService:         expServiceStub{},
+		AchievementService: achievementServiceStub{},
 	})
 }
 

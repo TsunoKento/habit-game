@@ -16,6 +16,7 @@ type AchievementService interface {
 	Add(ctx context.Context, typ string, target int, reward string) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
 	Delete(ctx context.Context, id int64) error
+	AchieveReached(ctx context.Context) ([]int64, error)
 }
 
 // achievementsErrors maps the error query parameter of /achievements to the

@@ -129,3 +129,31 @@ func (r *SQLiteAchievementRepository) Delete(ctx context.Context, id int64) erro
 	}
 	return nil
 }
+
+// AchieveLevel marks the unachieved achievements whose target is at most the
+// given total level as achieved now, and returns their ids in no particular
+// order.
+func (r *SQLiteAchievementRepository) AchieveLevel(ctx context.Context, level int) ([]int64, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		UPDATE achievements SET achieved_at = CURRENT_TIMESTAMP
+		WHERE type = 'level' AND achieved_at IS NULL AND target <= ?
+		RETURNING id
+	`, level)
+	if err != nil {
+		return nil, fmt.Errorf("achieve level %d: %w", level, err)
+	}
+	defer rows.Close()
+
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan achieved id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate achieved ids: %w", err)
+	}
+	return ids, nil
+}

@@ -381,12 +381,18 @@ var doneErrors = map[string]string{
 	"habit-deleted": "この習慣は削除されたため、達成できません",
 }
 
-// redirectAfterDoneChange redirects back to page after done. A habit
-// deleted since the page was opened is reported on that page instead of as
-// an error page.
-func redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action, page string) {
+// redirectAfterDoneChange judges the achievements after done and redirects
+// back to page. A habit deleted since the page was opened is reported on that
+// page instead of as an error page.
+func (h *Handler) redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action, page string) {
 	switch {
 	case err == nil:
+		// The record stays even if this fails: the next done judges again.
+		if _, err := h.achievementService.AchieveReached(r.Context()); err != nil {
+			log.Printf("achieve reached achievements error: %v", err)
+			http.Error(w, "failed to update achievements", http.StatusInternalServerError)
+			return
+		}
 		http.Redirect(w, r, page, http.StatusSeeOther)
 	case errors.Is(err, service.ErrHabitNotFound):
 		http.Redirect(w, r, page+"?error=habit-deleted", http.StatusSeeOther)
@@ -416,7 +422,7 @@ func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := h.habitDoneService.MarkDone(r.Context(), habitID)
-	redirectAfterDoneChange(w, r, err, "record habit completion", "/")
+	h.redirectAfterDoneChange(w, r, err, "record habit completion", "/")
 }
 
 // render はテンプレートを 200 で書き出す。
@@ -517,5 +523,5 @@ func (h *Handler) handleDayHabitDone(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	redirectAfterDoneChange(w, r, err, "record habit completion on date", "/days/"+date.Format(time.DateOnly))
+	h.redirectAfterDoneChange(w, r, err, "record habit completion on date", "/days/"+date.Format(time.DateOnly))
 }
