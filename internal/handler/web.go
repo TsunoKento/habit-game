@@ -6,9 +6,9 @@ import (
 	"net/http"
 )
 
-// serveWeb は React の index.html を status で返す。どの画面を表示するかは、
-// React が URL を見て決める。
-func (h *Handler) serveWeb(w http.ResponseWriter, status int) {
+// notFound は React の index.html を返し、404 画面を表示する。URL はそのままで
+// リダイレクトはしない。定義されていない GET パスのハンドラとしても使う。
+func (h *Handler) notFound(w http.ResponseWriter, _ *http.Request) {
 	html, err := fs.ReadFile(h.web, "index.html")
 	if err != nil {
 		log.Printf("read index.html error (is web/ built?): %v", err)
@@ -18,16 +18,10 @@ func (h *Handler) serveWeb(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// 長くキャッシュすると、更新後も古い /assets/ のファイル名を参照し続ける。
 	w.Header().Set("Cache-Control", "no-cache")
-	w.WriteHeader(status)
+	w.WriteHeader(http.StatusNotFound)
 	if _, err := w.Write(html); err != nil {
 		log.Printf("write response error: %v", err)
 	}
-}
-
-// notFound は 404 画面を表示する。URL はそのままでリダイレクトはしない。
-// 定義されていない GET パスのハンドラとしても使う。
-func (h *Handler) notFound(w http.ResponseWriter, _ *http.Request) {
-	h.serveWeb(w, http.StatusNotFound)
 }
 
 // handleAsset は、内容が変わるとファイル名も変わるビルド済みのファイルを返す。
