@@ -8,7 +8,6 @@
 | POST | `/habits` | 習慣の追加 |
 | POST | `/habits/:id/delete` | 習慣の削除（論理削除） |
 | POST | `/habits/:id/done` | 習慣の当日達成記録 |
-| POST | `/habits/:id/undone` | 習慣の当日達成取り消し |
 | GET | `/days/:date` | 過去日画面表示（`:date` は `YYYY-MM-DD`。今日なら `/` にリダイレクト、未来日・存在しない日付は 404 画面） |
 | POST | `/days/:date/habits/:id/done` | 習慣の過去日達成記録（未来日・不正な日付は 400） |
 | GET | `/history` | 履歴表示（表示する月は `month` で指定する） |
@@ -38,7 +37,7 @@
 | `saved` | 保存しました |
 | `distributed` | 均等に分配しました |
 
-`POST /habits/:id/done`・`POST /habits/:id/undone` は `/` にリダイレクトする。すでに削除した習慣だったときは `/?error=habit-deleted` にリダイレクトし、ダッシュボードにメッセージを表示する。
+`POST /habits/:id/done` は `/` にリダイレクトする。すでに削除した習慣だったときは `/?error=habit-deleted` にリダイレクトし、ダッシュボードにメッセージを表示する。
 
 `POST /days/:date/habits/:id/done` は `/days/:date` にリダイレクトする。すでに削除した習慣だったときは `/days/:date?error=habit-deleted` にリダイレクトし、過去日画面にメッセージを表示する。
 

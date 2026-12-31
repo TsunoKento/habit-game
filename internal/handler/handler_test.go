@@ -21,7 +21,6 @@ import (
 type habitDoneServiceStub struct {
 	markDoneFn       func(ctx context.Context, habitID int64) error
 	markDoneOnFn     func(ctx context.Context, habitID int64, date time.Time) error
-	markUndoneFn     func(ctx context.Context, habitID int64) error
 	doneHabitIDsFn   func(ctx context.Context) (map[int64]bool, error)
 	doneHabitIDsOnFn func(ctx context.Context, date time.Time) (map[int64]bool, error)
 	isTodayFn        func(date time.Time) bool
@@ -52,13 +51,6 @@ func (s habitDoneServiceStub) DoneHabitIDsOn(ctx context.Context, date time.Time
 func (s habitDoneServiceStub) MarkDone(ctx context.Context, habitID int64) error {
 	if s.markDoneFn != nil {
 		return s.markDoneFn(ctx, habitID)
-	}
-	return nil
-}
-
-func (s habitDoneServiceStub) MarkUndone(ctx context.Context, habitID int64) error {
-	if s.markUndoneFn != nil {
-		return s.markUndoneFn(ctx, habitID)
 	}
 	return nil
 }
@@ -941,33 +933,39 @@ func TestGetDashboard_ShowsDoneStateFromService(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Result().StatusCode)
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, "取り消す") {
-		t.Errorf("body does not contain '取り消す': %s", body)
+	if !strings.Contains(body, `class="habit-name done">早起き`) {
+		t.Errorf("done habit should be grayed out: %s", body)
 	}
-	if !strings.Contains(body, "達成する") {
-		t.Errorf("body does not contain '達成する': %s", body)
+	if !strings.Contains(body, `class="done-label">達成済み`) {
+		t.Errorf("done habit should be labeled 達成済み: %s", body)
+	}
+	if strings.Contains(body, "取り消す") || strings.Contains(body, "/habits/1/") {
+		t.Errorf("done habit should not offer any action: %s", body)
+	}
+	if !strings.Contains(body, `action="/habits/2/done"`) {
+		t.Errorf("body does not contain done form for undone habit 2: %s", body)
+	}
+	if got := strings.Count(body, "達成する"); got != 1 {
+		t.Errorf("body should contain exactly one 達成する button, got %d", got)
 	}
 }
 
-func TestPostHabitDoneAndUndone_RedirectWithErrorWhenHabitIsDeleted(t *testing.T) {
-	notFound := func(context.Context, int64) error {
-		return fmt.Errorf("create daily record: %w", service.ErrHabitNotFound)
-	}
+func TestPostHabitDone_RedirectsWithErrorWhenHabitIsDeleted(t *testing.T) {
 	h := handler.New(handler.Deps{
-		DoneService: habitDoneServiceStub{markDoneFn: notFound, markUndoneFn: notFound},
+		DoneService: habitDoneServiceStub{
+			markDoneFn: func(context.Context, int64) error {
+				return fmt.Errorf("create daily record: %w", service.ErrHabitNotFound)
+			},
+		},
 	})
 
-	for _, path := range []string{"/habits/2/done", "/habits/2/undone"} {
-		t.Run(path, func(t *testing.T) {
-			w := postForm(h, path, "")
+	w := postForm(h, "/habits/2/done", "")
 
-			if w.Code != http.StatusSeeOther {
-				t.Fatalf("expected status 303, got %d", w.Code)
-			}
-			if location := w.Header().Get("Location"); location != "/?error=habit-deleted" {
-				t.Fatalf("Location = %q, want /?error=habit-deleted", location)
-			}
-		})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != "/?error=habit-deleted" {
+		t.Fatalf("Location = %q, want /?error=habit-deleted", location)
 	}
 }
 
@@ -976,7 +974,7 @@ func TestGetDashboard_ShowsErrorAboveHabitList(t *testing.T) {
 		query   string
 		wantMsg string
 	}{
-		{"?error=habit-deleted", "この習慣は削除されたため、達成・取り消しできません"},
+		{"?error=habit-deleted", "この習慣は削除されたため、達成できません"},
 		{"?error=<script>", ""},
 		{"", ""},
 	}
@@ -1024,50 +1022,13 @@ func TestPostHabitDone_RedirectsToDashboard(t *testing.T) {
 	}
 }
 
-func TestPostHabitUndone_RedirectsToDashboard(t *testing.T) {
-	var gotHabitID int64
-	h := handler.New(handler.Deps{
-		DoneService: habitDoneServiceStub{
-			markUndoneFn: func(ctx context.Context, habitID int64) error {
-				gotHabitID = habitID
-				return nil
-			},
-		},
-	})
+func TestPostHabitUndone_IsNotAvailable(t *testing.T) {
+	h := newTestHandler(&mockHabitService{habits: []model.Habit{{ID: 1, Name: "早起き"}}})
 
-	req := httptest.NewRequest(http.MethodPost, "/habits/3/undone", nil)
-	w := httptest.NewRecorder()
+	w := postForm(h, "/habits/1/undone", "")
 
-	h.ServeHTTP(w, req)
-
-	if w.Result().StatusCode != http.StatusSeeOther {
-		t.Fatalf("expected status 303, got %d", w.Result().StatusCode)
-	}
-	if gotHabitID != 3 {
-		t.Fatalf("MarkUndone habitID = %d, want 3", gotHabitID)
-	}
-	if location := w.Result().Header.Get("Location"); location != "/" {
-		t.Fatalf("Location = %q, want /", location)
-	}
-}
-
-func TestPostHabitUndone_ReturnsBadRequestForInvalidID(t *testing.T) {
-	h := handler.New(handler.Deps{
-		DoneService: habitDoneServiceStub{
-			markUndoneFn: func(ctx context.Context, habitID int64) error {
-				t.Fatal("MarkUndone should not be called for invalid ID")
-				return nil
-			},
-		},
-	})
-
-	req := httptest.NewRequest(http.MethodPost, "/habits/not-a-number/undone", nil)
-	w := httptest.NewRecorder()
-
-	h.ServeHTTP(w, req)
-
-	if w.Result().StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", w.Result().StatusCode)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected status 405, got %d", w.Code)
 	}
 }
 
