@@ -827,26 +827,13 @@ func TestGetDashboard_HasSettingsLink(t *testing.T) {
 	}
 }
 
-func TestGetDashboard(t *testing.T) {
-	tmpl := template.Must(template.New("index").Parse(`<h1>Habit Growth Tracker</h1>`))
-	svc := &mockHabitService{}
-	h := handler.New(handler.Deps{
-		Tmpl:        tmpl,
-		Service:     svc,
-		DoneService: habitDoneServiceStub{},
-		ExpService:  expServiceStub{},
-	})
+func TestGetDashboard_ShowsAppName(t *testing.T) {
+	body := getBody(t, newTestHandler(&mockHabitService{}), "/")
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	w := httptest.NewRecorder()
-
-	h.ServeHTTP(w, req)
-
-	if w.Result().StatusCode != http.StatusOK {
-		t.Errorf("expected status 200, got %d", w.Result().StatusCode)
-	}
-	if !strings.Contains(w.Body.String(), "Habit Growth Tracker") {
-		t.Errorf("body does not contain 'Habit Growth Tracker': %s", w.Body.String())
+	for _, want := range []string{"<title>習慣レベル</title>", "<h1>習慣レベル</h1>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body does not contain %q", want)
+		}
 	}
 }
 
