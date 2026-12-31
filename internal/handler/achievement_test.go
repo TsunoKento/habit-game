@@ -263,6 +263,48 @@ func TestPostAchievements_KeepsSelectedTypeOnError(t *testing.T) {
 	}
 }
 
+func TestPostAchievements_AsksToChooseAgainWhenTypeIsNotAnOption(t *testing.T) {
+	const chooseOption = `<option value="" selected disabled>選んでください</option>`
+	h, conn := newAppHandler(t, nil)
+	execSQL(t, conn, `UPDATE habits SET deleted_at = '2026-01-01 00:00:00' WHERE id = 1`)
+
+	tests := []struct {
+		name     string
+		typeForm string
+		wantMsg  string
+	}{
+		{"削除された習慣", "type=streak:1&", "この習慣はすでに削除されています"},
+		{"不正な値", "type=exp&", "条件を選んでください"},
+		// 選び直さずに送信すると、disabled の項目の値は送られない。
+		{"選び直していない", "", "条件を選んでください"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := postForm(h, "/achievements", tt.typeForm+"target=30&reward=旅行に行く")
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected status 200, got %d", w.Code)
+			}
+			body := w.Body.String()
+			assertInOrder(t, body, `name="type"`, chooseOption, `<option value="level">`, tt.wantMsg,
+				`name="target" value="30"`, `name="reward" value="旅行に行く"`)
+			if n := strings.Count(body, " selected"); n != 1 {
+				t.Errorf("%d options are selected, want 1", n)
+			}
+			var count int
+			if err := conn.QueryRow(`SELECT COUNT(*) FROM achievements`).Scan(&count); err != nil {
+				t.Fatalf("count achievements: %v", err)
+			}
+			if count != 0 {
+				t.Errorf("%d achievements added, want none", count)
+			}
+		})
+	}
+	if strings.Contains(getBody(t, h, "/achievements"), chooseOption) {
+		t.Error("the page asks to choose again before anything was submitted")
+	}
+}
+
 func TestPostAchievements_TreatsNonIntegerTargetAsOutOfRange(t *testing.T) {
 	for _, target := range []string{"", "abc", "1.5", "99999999999999999999"} {
 		t.Run(target, func(t *testing.T) {

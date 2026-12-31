@@ -251,6 +251,7 @@
     <form class="add-form" method="post" action="/achievements" novalidate>
       <div class="field">
         <select class="input" name="type" aria-label="条件"{{if .TypeError}} aria-invalid="true" aria-describedby="type-error"{{end}}>
+          {{if .TypeError}}<option value="" selected disabled>選んでください</option>{{end}}
           <option value="level">総合レベル</option>
           {{range .Habits}}<option value="streak:{{.ID}}"{{if eq $.NewType (printf "streak:%d" .ID)}} selected{{end}}>「{{.Name}}」の連続日数</option>
           {{end}}
