@@ -130,7 +130,17 @@ func (s *AchievementService) Add(ctx context.Context, a model.Achievement) error
 	}
 
 	var invalid AchievementInputError
-	if a.Type != model.AchievementTypeLevel && a.Type != model.AchievementTypeStreak {
+	switch a.Type {
+	case model.AchievementTypeLevel:
+	case model.AchievementTypeStreak:
+		habits, err := s.habits.FindAll(ctx)
+		if err != nil {
+			return fmt.Errorf("find habits: %w", err)
+		}
+		if !slices.ContainsFunc(habits, func(h model.Habit) bool { return h.ID == a.HabitID }) {
+			invalid.Type = ErrHabitNotFound
+		}
+	default:
 		invalid.Type = ErrAchievementTypeInvalid
 	}
 	switch {

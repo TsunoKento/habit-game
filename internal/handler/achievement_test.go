@@ -207,6 +207,8 @@ func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
 	}{
 		{"条件", &service.AchievementInputError{Type: service.ErrAchievementTypeInvalid},
 			[]string{typeInput, "条件を選んでください", targetInput}},
+		{"削除された習慣", &service.AchievementInputError{Type: service.ErrHabitNotFound},
+			[]string{typeInput, "この習慣はすでに削除されています", targetInput}},
 		{"目標値の範囲", &service.AchievementInputError{Target: service.ErrTargetOutOfRange},
 			[]string{targetInput, "1〜9999の整数を入力してください", rewardInput}},
 		{"達成済みの目標値", &service.AchievementInputError{Target: service.ErrTargetAlreadyReached},
@@ -233,6 +235,24 @@ func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
 				t.Errorf("%d errors are shown, want 1", n)
 			}
 		})
+	}
+}
+
+func TestPostAchievements_KeepsSelectedTypeOnError(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		list: model.AchievementList{Habits: []model.Habit{{ID: 1, Name: "早起き"}, {ID: 3, Name: "運動"}}},
+		addFn: func(context.Context, model.Achievement) error {
+			return &service.AchievementInputError{Target: service.ErrTargetOutOfRange}
+		},
+	})
+
+	body := postForm(h, "/achievements", "type=streak:3&target=0").Body.String()
+
+	if !strings.Contains(body, `<option value="streak:3" selected>`) {
+		t.Error("the submitted condition is not selected")
+	}
+	if n := strings.Count(body, " selected>"); n != 1 {
+		t.Errorf("%d options are selected, want 1", n)
 	}
 }
 

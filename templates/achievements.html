@@ -248,7 +248,7 @@
       <div class="field">
         <select class="input" name="type" aria-label="条件"{{if .TypeError}} aria-invalid="true" aria-describedby="type-error"{{end}}>
           <option value="level">総合レベル</option>
-          {{range .Habits}}<option value="streak:{{.ID}}">「{{.Name}}」の連続日数</option>
+          {{range .Habits}}<option value="streak:{{.ID}}"{{if eq $.NewType (printf "streak:%d" .ID)}} selected{{end}}>「{{.Name}}」の連続日数</option>
           {{end}}
         </select>
         {{with .TypeError}}<p class="field-error" id="type-error">{{.}}</p>{{end}}

@@ -42,8 +42,8 @@ func (h *Handler) handleAddAchievement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetInput, reward := r.FormValue("target"), r.FormValue("reward")
-	typ, habitID := parseAchievementType(r.FormValue("type"))
+	typeInput, targetInput, reward := r.FormValue("type"), r.FormValue("target"), r.FormValue("reward")
+	typ, habitID := parseAchievementType(typeInput)
 	// A non-numeric value becomes 0 and a too large one the largest int, which
 	// the service both rejects as out of range.
 	target, _ := strconv.Atoi(targetInput)
@@ -56,6 +56,7 @@ func (h *Handler) handleAddAchievement(w http.ResponseWriter, r *http.Request) {
 				TypeError:   achievementErrorMessage(invalid.Type),
 				TargetError: achievementErrorMessage(invalid.Target),
 				RewardError: achievementErrorMessage(invalid.Reward),
+				NewType:     typeInput,
 				NewTarget:   targetInput,
 				NewReward:   reward,
 			})
@@ -137,6 +138,8 @@ func achievementErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, service.ErrAchievementTypeInvalid):
 		return "条件を選んでください"
+	case errors.Is(err, service.ErrHabitNotFound):
+		return "この習慣はすでに削除されています"
 	case errors.Is(err, service.ErrTargetOutOfRange):
 		return "1〜9999の整数を入力してください"
 	case errors.Is(err, service.ErrTargetAlreadyReached):

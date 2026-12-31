@@ -66,8 +66,10 @@ type AchievementsData struct {
 	TargetError string
 	RewardError string
 
-	// NewTarget and NewReward are the values kept in the add form after a
-	// failed add. NewTarget is as typed, so it may not be a number.
+	// NewType, NewTarget and NewReward are the values kept in the add form
+	// after a failed add, as submitted. NewType may be a habit that is no longer
+	// an option, and NewTarget may not be a number.
+	NewType   string
 	NewTarget string
 	NewReward string
 

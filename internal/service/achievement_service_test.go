@@ -244,6 +244,36 @@ func TestAchievementService_Add_RejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestAchievementService_Add_RejectsStreakOfInactiveHabit(t *testing.T) {
+	repo := &achievementRepositoryMock{}
+	// 習慣 3 は一覧にない。目標値が範囲外なら、そのエラーも一緒に返す。
+	err := newAchievementService(repo, expCalculatorMock{level: 12}).Add(context.Background(),
+		model.Achievement{Type: model.AchievementTypeStreak, HabitID: 3, Target: 0})
+
+	var got *service.AchievementInputError
+	if !errors.As(err, &got) {
+		t.Fatalf("Add error = %v, want *AchievementInputError", err)
+	}
+	if want := (service.AchievementInputError{Type: service.ErrHabitNotFound, Target: service.ErrTargetOutOfRange}); *got != want {
+		t.Errorf("Add error = %+v, want %+v", *got, want)
+	}
+	if len(repo.created) != 0 {
+		t.Errorf("created = %+v, want nothing", repo.created)
+	}
+}
+
+func TestAchievementService_Add_ReturnsHabitsError(t *testing.T) {
+	wantErr := errors.New("db down")
+	svc := service.NewAchievementService(&achievementRepositoryMock{}, expCalculatorMock{level: 1},
+		streakCalculatorMock{}, activeHabitsMock{err: wantErr})
+
+	err := svc.Add(context.Background(), model.Achievement{Type: model.AchievementTypeStreak, HabitID: 1, Target: 30})
+
+	if !errors.Is(err, wantErr) {
+		t.Errorf("Add error = %v, want %v", err, wantErr)
+	}
+}
+
 func TestAchievementService_Add_AcceptsBoundaryValues(t *testing.T) {
 	tests := []struct {
 		name   string
