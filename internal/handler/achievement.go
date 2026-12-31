@@ -15,6 +15,7 @@ type AchievementService interface {
 	List(ctx context.Context) (*model.AchievementList, error)
 	Add(ctx context.Context, typ string, target int, reward string) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
+	Delete(ctx context.Context, id int64) error
 }
 
 // achievementsErrors maps the error query parameter of /achievements to the
@@ -87,6 +88,24 @@ func (h *Handler) handleUpdateReward(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/achievements?error=achievement-deleted", http.StatusSeeOther)
 	default:
 		log.Printf("update reward error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
+}
+
+func (h *Handler) handleDeleteAchievement(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+
+	err := h.achievementService.Delete(r.Context(), id)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/achievements?notice=deleted", http.StatusSeeOther)
+	case errors.Is(err, service.ErrAchievementNotFound):
+		http.Redirect(w, r, "/achievements?error=achievement-deleted", http.StatusSeeOther)
+	default:
+		log.Printf("delete achievement error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 	}
 }

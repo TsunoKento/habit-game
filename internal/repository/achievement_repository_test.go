@@ -138,3 +138,36 @@ func TestAchievementRepository_UpdateReward(t *testing.T) {
 		})
 	}
 }
+
+func TestAchievementRepository_Delete(t *testing.T) {
+	tests := []struct {
+		name          string
+		id            int64
+		wantErr       error
+		wantRemaining string
+	}{
+		{"未達成", 1, nil, "2"},
+		{"達成済み", 2, nil, "1"},
+		{"存在しない", 9, repository.ErrAchievementNotFound, "1,2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, conn := newAchievementRepository(t)
+			mustExec(t, conn, `INSERT INTO achievements (id, type, target, reward, achieved_at) VALUES
+				(1, 'level', 50, '', NULL),
+				(2, 'level', 5, '', '2026-01-01 00:00:00')`)
+
+			if err := repo.Delete(context.Background(), tt.id); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Delete error = %v, want %v", err, tt.wantErr)
+			}
+
+			var got string
+			if err := conn.QueryRow(`SELECT group_concat(id) FROM (SELECT id FROM achievements ORDER BY id)`).Scan(&got); err != nil {
+				t.Fatalf("query ids: %v", err)
+			}
+			if got != tt.wantRemaining {
+				t.Errorf("remaining ids = %q, want %q", got, tt.wantRemaining)
+			}
+		})
+	}
+}

@@ -46,6 +46,7 @@ type achievementRepository interface {
 	Create(ctx context.Context, target int, reward string) error
 	RequireUnachieved(ctx context.Context, id int64) error
 	UpdateReward(ctx context.Context, id int64, reward string) error
+	Delete(ctx context.Context, id int64) error
 	FindUnachieved(ctx context.Context) ([]model.Achievement, error)
 	FindAchieved(ctx context.Context) ([]model.Achievement, error)
 }
@@ -125,6 +126,14 @@ func (s *AchievementService) UpdateReward(ctx context.Context, id int64, reward 
 	}
 	if err := s.repo.UpdateReward(ctx, id, reward); err != nil {
 		return fmt.Errorf("update reward: %w", err)
+	}
+	return nil
+}
+
+// Delete deletes an achievement, whether achieved or not.
+func (s *AchievementService) Delete(ctx context.Context, id int64) error {
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("delete achievement: %w", err)
 	}
 	return nil
 }

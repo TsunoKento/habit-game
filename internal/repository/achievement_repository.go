@@ -113,3 +113,19 @@ func (r *SQLiteAchievementRepository) RequireUnachieved(ctx context.Context, id 
 	}
 	return nil
 }
+
+// Delete removes the achievement, whether achieved or not.
+func (r *SQLiteAchievementRepository) Delete(ctx context.Context, id int64) error {
+	result, err := r.db.ExecContext(ctx, `DELETE FROM achievements WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete achievement %d: %w", id, err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return fmt.Errorf("achievement %d: %w", id, ErrAchievementNotFound)
+	}
+	return nil
+}

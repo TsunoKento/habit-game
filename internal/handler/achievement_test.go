@@ -22,6 +22,11 @@ type achievementServiceStub struct {
 	addFn func(ctx context.Context, typ string, target int, reward string) error
 
 	updateRewardFn func(ctx context.Context, id int64, reward string) error
+	deleteFn       func(ctx context.Context, id int64) error
+}
+
+func (s achievementServiceStub) Delete(ctx context.Context, id int64) error {
+	return s.deleteFn(ctx, id)
 }
 
 func (s achievementServiceStub) UpdateReward(ctx context.Context, id int64, reward string) error {
@@ -322,5 +327,54 @@ func TestPostAchievementReward_ErrorStatus(t *testing.T) {
 				t.Errorf("expected status %d, got %d", tt.want, w.Code)
 			}
 		})
+	}
+}
+
+func TestGetAchievements_DeleteButtonsAskForConfirmation(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Unachieved: []model.Achievement{{ID: 1, Target: 100}},
+		Achieved:   []model.Achievement{{ID: 2, Target: 5, AchievedDate: "2026-02-01"}},
+	}})
+
+	body := getBody(t, h, "/achievements")
+
+	assertInOrder(t, body,
+		`action="/achievements/1/delete"`, "confirm('「総合 Lv.100 に到達」を削除しますか？')", ">削除</button>",
+		`action="/achievements/2/delete"`, "confirm('「総合 Lv.5 に到達」を削除しますか？')", ">削除</button>")
+}
+
+func TestPostAchievementDelete(t *testing.T) {
+	tests := []struct {
+		name         string
+		err          error
+		wantStatus   int
+		wantLocation string
+	}{
+		{"成功", nil, http.StatusSeeOther, "/achievements?notice=deleted"},
+		{"すでに削除", fmt.Errorf("delete: %w", service.ErrAchievementNotFound), http.StatusSeeOther, "/achievements?error=achievement-deleted"},
+		{"失敗", errors.New("db down"), http.StatusInternalServerError, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotID int64
+			h := newAchievementHandler(achievementServiceStub{
+				deleteFn: func(_ context.Context, id int64) error { gotID = id; return tt.err },
+			})
+
+			w := postForm(h, "/achievements/3/delete", "")
+
+			if w.Code != tt.wantStatus || w.Header().Get("Location") != tt.wantLocation {
+				t.Errorf("got %d %q, want %d %q", w.Code, w.Header().Get("Location"), tt.wantStatus, tt.wantLocation)
+			}
+			if gotID != 3 {
+				t.Errorf("Delete called with id %d, want 3", gotID)
+			}
+		})
+	}
+}
+
+func TestPostAchievementDelete_ReturnsBadRequestForInvalidID(t *testing.T) {
+	if w := postForm(newAchievementHandler(achievementServiceStub{}), "/achievements/abc/delete", ""); w.Code != http.StatusBadRequest {
+		t.Errorf("expected status 400, got %d", w.Code)
 	}
 }

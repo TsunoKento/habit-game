@@ -63,6 +63,13 @@
       padding: 12px 0 0;
     }
 
+    .text-btn {
+      padding: 4px 0;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
     .empty {
       padding: 16px 0;
       color: #9ca3af;
@@ -198,6 +205,9 @@
     <div class="achievement">
       <div class="achievement-line">
         <span class="achievement-title">{{.Title}}</span>
+        <form method="post" action="/achievements/{{.ID}}/delete">
+          <button class="text-btn" type="submit" onclick="return confirm('「{{.Title}}」を削除しますか？')">削除</button>
+        </form>
       </div>
       <p class="achievement-meta">現在 Lv.{{$.Level}}</p>
       {{$failed := eq .ID $.EditedID}}
@@ -238,6 +248,9 @@
     <div class="achievement achieved">
       <div class="achievement-line">
         <span class="achievement-title">{{.Title}}</span>
+        <form method="post" action="/achievements/{{.ID}}/delete">
+          <button class="text-btn" type="submit" onclick="return confirm('「{{.Title}}」を削除しますか？')">削除</button>
+        </form>
       </div>
       <p class="achievement-meta">{{with .Reward}}報酬: {{.}} / {{end}}{{.AchievedDate}} に達成</p>
     </div>

@@ -21,6 +21,12 @@ type achievementRepositoryMock struct {
 	statusErr error
 	// rewards are the updated rewards, keyed by achievement id.
 	rewards map[int64]string
+	deleted []int64
+}
+
+func (m *achievementRepositoryMock) Delete(_ context.Context, id int64) error {
+	m.deleted = append(m.deleted, id)
+	return m.err
 }
 
 func (m *achievementRepositoryMock) RequireUnachieved(context.Context, int64) error {
@@ -255,5 +261,22 @@ func TestAchievementService_UpdateReward_Rejects(t *testing.T) {
 				t.Errorf("rewards = %v, want no update", repo.rewards)
 			}
 		})
+	}
+}
+
+func TestAchievementService_Delete(t *testing.T) {
+	repo := &achievementRepositoryMock{}
+	svc := service.NewAchievementService(repo, expCalculatorMock{level: 12})
+
+	if err := svc.Delete(context.Background(), 3); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if len(repo.deleted) != 1 || repo.deleted[0] != 3 {
+		t.Errorf("deleted = %v, want [3]", repo.deleted)
+	}
+
+	repo.err = service.ErrAchievementNotFound
+	if err := svc.Delete(context.Background(), 3); !errors.Is(err, service.ErrAchievementNotFound) {
+		t.Errorf("Delete error = %v, want %v", err, service.ErrAchievementNotFound)
 	}
 }
