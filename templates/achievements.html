@@ -91,6 +91,8 @@
       gap: 12px;
     }
 
+    .achievement-line .text-btn { white-space: nowrap; }
+
     .achievement-title {
       font-weight: 700;
     }
@@ -106,10 +108,12 @@
     }
 
     /* Inputs and the button sit on the first line. Errors go on the lines
-       below, so a long message never changes the column widths. */
+       below, so a long message never changes the column widths. The select is
+       as wide as its longest option, so its column is limited to leave room for
+       the reward when a habit has a long name. */
     .add-form {
       display: grid;
-      grid-template-columns: auto 88px minmax(0, 1fr) auto;
+      grid-template-columns: fit-content(200px) 88px minmax(0, 1fr) auto;
       gap: 4px 12px;
       padding: 0 0 12px;
       border-bottom: 1px solid #e5e5e5;
