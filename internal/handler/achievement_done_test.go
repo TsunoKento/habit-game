@@ -151,6 +151,19 @@ func TestPostDone_AchievesReachedStreaks(t *testing.T) {
 	}
 }
 
+func TestPostDone_KeepsStreakAchievedAfterItIsBroken(t *testing.T) {
+	h, conn := newAppHandler(t, nil)
+	// 7日連続のあと途切れて、今日の記録で1日連続になる。
+	recordDone(t, conn, 1, 3, 4, 5, 6, 7, 8, 9)
+	execSQL(t, conn, `INSERT INTO achievements (id, type, habit_id, target, reward, achieved_at) VALUES
+		(1, 'streak', 1, 7, '', '2026-01-01 00:00:00')`)
+
+	postForm(h, "/habits/1/done", "")
+
+	assertInOrder(t, getBody(t, h, "/achievements"),
+		"未達成の実績がありません", "達成済み", "「早起き」を7日連続で達成", "2026-01-01 に達成")
+}
+
 func TestPostDone_ShowsAchievedAchievementsOnTheNextPage(t *testing.T) {
 	tests := []struct {
 		path         string
