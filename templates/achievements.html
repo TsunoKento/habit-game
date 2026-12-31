@@ -105,20 +105,34 @@
       color: #9ca3af;
     }
 
-    .add-form,
+    /* Inputs and the button sit on the first line. Errors go on the lines
+       below, so a long message never changes the column widths. */
+    .add-form {
+      display: grid;
+      grid-template-columns: auto 88px minmax(0, 1fr) auto;
+      gap: 4px 12px;
+      padding: 0 0 12px;
+      border-bottom: 1px solid #e5e5e5;
+    }
+
+    .add-form .field { display: contents; }
+    .add-form .input,
+    .add-form .primary-btn { grid-row: 1; }
+    #type-error { grid-column: 1 / -1; }
+    #target-error { grid-column: 2 / -1; }
+    #reward-error { grid-column: 3 / -1; }
+
     .reward-form {
       display: flex;
       align-items: flex-start;
       gap: 12px;
-    }
-
-    .reward-form {
       margin-top: 8px;
     }
 
-    .add-form {
-      padding: 0 0 12px;
-      border-bottom: 1px solid #e5e5e5;
+    .reward-label {
+      font-size: 0.75rem;
+      line-height: 32px;
+      color: #9ca3af;
     }
 
     .field {
@@ -144,7 +158,6 @@
     }
 
     .target-input {
-      width: 88px;
       text-align: right;
     }
 
@@ -164,7 +177,8 @@
 
     .plain-btn,
     .primary-btn {
-      padding: 8px 20px;
+      height: 32px;
+      padding: 0 20px;
       font-size: 0.75rem;
       font-weight: 700;
       cursor: pointer;
@@ -217,6 +231,7 @@
       <p class="achievement-meta">現在 Lv.{{$.Level}}</p>
       {{$failed := eq .ID $.EditedID}}
       <form class="reward-form" method="post" action="/achievements/{{.ID}}/reward" novalidate>
+        <span class="reward-label">報酬</span>
         <div class="field reward-field">
           <input class="input" type="text" name="reward" value="{{if $failed}}{{$.EditedReward}}{{else}}{{.Reward}}{{end}}" aria-label="{{.Title}}の報酬" placeholder="報酬（任意）"{{if $failed}} aria-invalid="true" aria-describedby="edit-error"{{end}}>
           {{if $failed}}<p class="field-error" id="edit-error">{{$.EditError}}</p>{{end}}
