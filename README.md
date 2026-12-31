@@ -12,6 +12,10 @@
 
 ![履歴](docs/images/history.png)
 
+### 実績
+
+![実績](docs/images/achievements.png)
+
 ### 設定
 
 ![設定](docs/images/settings.png)
