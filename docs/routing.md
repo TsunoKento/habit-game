@@ -49,7 +49,7 @@
 
 - `POST /achievements`・`POST /achievements/:id/reward` の入力エラー: 入力した値を保持するためリダイレクトせず、実績画面をエラーメッセージ付きで表示する
 - `POST /achievements`・`POST /achievements/:id/reward` のフォームを読めないとき: HTTP 400 を返す
-- `POST /achievements/:id/reward`・`POST /achievements/:id/delete` で、すでに削除した実績だったとき: `/achievements?error=achievement-deleted` にリダイレクトし、実績画面の上部にメッセージを表示する
+- `POST /achievements/:id/reward`・`POST /achievements/:id/delete` で、すでに削除した実績か、削除した習慣の未達成の実績だったとき: `/achievements?error=achievement-deleted` にリダイレクトし、実績画面の上部にメッセージを表示する
 - `POST /achievements/:id/reward` で、すでに達成した実績だったとき: 報酬を変えずに `/achievements?error=achievement-achieved` にリダイレクトし、実績画面の上部にメッセージを表示する
 
 `:id` を含むパスは、`:id` が数値でないとき HTTP 400 を返す。
