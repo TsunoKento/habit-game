@@ -75,6 +75,8 @@ for errors at the same time: it is cleared each time a page loads. The 404 for
 | Achievements | On `/achievements`, add 総合レベル 2 with a reward, change the reward, and add one more and delete it | 「追加しました」, 「保存しました」 and 「削除しました」 appear in turn, and one achievement with the new reward is left under 未達成 |
 | Achievement error | On `/achievements`, add one with the target 1 | 「すでに達成しています」 appears under the target, and the typed values remain |
 | Achieved | On `/`, press 「達成する」 until the total level is 2 | 「実績を達成しました: 総合 Lv.2 に到達（報酬: …）」 appears above the habits, and `/achievements` lists it under 達成済み with today's date |
+| Streak achievement | On `/achievements`, choose 「早起き」の連続日数 as the condition and add one with the target 1 before 早起き is done, then press 「達成する」 for it on `/` | It is listed as 「「早起き」を1日連続で達成」 with 「現在 0日連続」. After the press, 「実績を達成しました: 「早起き」を1日連続で達成」 appears above the habits |
+| Delete a habit | Add a streak achievement for another habit, then press 「削除」 for that habit on `/settings` | The dialog says that its unachieved achievements (1件) are hidden too. After accepting, the achievement is no longer on `/achievements` |
 
 Then operate whatever the branch changed (`git diff origin/main...HEAD` and
 uncommitted changes), taking the expected result from `docs/specification.md`.
