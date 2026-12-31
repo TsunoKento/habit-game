@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc",
     "build": "tsc && vite build",
-    "watch": "vite build --watch",
+    "watch": "rm -rf dist/assets && vite build --watch --emptyOutDir false",
     "test": "vitest run"
   },
   "dependencies": {

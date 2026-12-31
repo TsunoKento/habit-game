@@ -32,6 +32,8 @@ services:
       dockerfile: Dockerfile
       target: web-deps
     working_dir: /src/web
+    # ビルドのたびに dist を空にすると、air が変更を2回検知してアプリを二重に起動し、
+    # 古いほうがポートを使い続けて変更が反映されなくなる。
     command: npm run watch
     volumes:
       - .:/src
