@@ -1,0 +1,421 @@
+package handler_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"habit-game/internal/handler"
+	"habit-game/internal/model"
+	"habit-game/internal/service"
+	"habit-game/templates"
+)
+
+type achievementServiceStub struct {
+	list  model.AchievementList
+	err   error
+	addFn func(ctx context.Context, typ string, target int, reward string) error
+
+	updateRewardFn func(ctx context.Context, id int64, reward string) error
+	deleteFn       func(ctx context.Context, id int64) error
+
+	achieveReachedFn func(ctx context.Context) ([]int64, error)
+}
+
+func (s achievementServiceStub) FindAchieved(context.Context, []int64) ([]model.Achievement, error) {
+	return nil, nil
+}
+
+func (s achievementServiceStub) AchieveReached(ctx context.Context) ([]int64, error) {
+	if s.achieveReachedFn != nil {
+		return s.achieveReachedFn(ctx)
+	}
+	return nil, nil
+}
+
+func (s achievementServiceStub) Delete(ctx context.Context, id int64) error {
+	return s.deleteFn(ctx, id)
+}
+
+func (s achievementServiceStub) UpdateReward(ctx context.Context, id int64, reward string) error {
+	return s.updateRewardFn(ctx, id, reward)
+}
+
+func (s achievementServiceStub) Add(ctx context.Context, typ string, target int, reward string) error {
+	return s.addFn(ctx, typ, target, reward)
+}
+
+func (s achievementServiceStub) List(context.Context) (*model.AchievementList, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &s.list, nil
+}
+
+// newAchievementHandler returns a handler that renders the real achievements
+// template with the given service.
+func newAchievementHandler(svc achievementServiceStub) http.Handler {
+	return handler.New(handler.Deps{
+		AchievementsTmpl:   template.Must(template.ParseFS(templates.FS, "achievements.html")),
+		AchievementService: svc,
+	})
+}
+
+func TestGetDashboard_HasAchievementsLink(t *testing.T) {
+	body := getBody(t, newTestHandler(&mockHabitService{}), "/")
+
+	if !strings.Contains(body, `href="/achievements"`) {
+		t.Error("body does not contain a link to /achievements")
+	}
+}
+
+func TestGetAchievements_ShowsUnachievedThenAchieved(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Level: 12,
+		Unachieved: []model.Achievement{
+			{ID: 1, Target: 100, Reward: "旅行に行く"},
+			{ID: 3, Target: 20},
+		},
+		Achieved: []model.Achievement{
+			{ID: 4, Target: 10, Reward: "新しい本を買う", AchievedDate: "2026-03-12"},
+			{ID: 2, Target: 5, AchievedDate: "2026-02-01"},
+		},
+	}})
+
+	body := getBody(t, h, "/achievements")
+
+	assertInOrder(t, body,
+		`href="/"`,
+		"未達成",
+		"総合 Lv.100 に到達", "現在 Lv.12", `value="旅行に行く"`,
+		"総合 Lv.20 に到達", "現在 Lv.12",
+		"達成済み",
+		"総合 Lv.10 に到達", "報酬: 新しい本を買う", "2026-03-12 に達成",
+		"総合 Lv.5 に到達", "2026-02-01 に達成",
+	)
+}
+
+func TestGetAchievements_HidesEmptyRewardOfAchieved(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Achieved: []model.Achievement{{ID: 2, Target: 5, AchievedDate: "2026-02-01"}},
+	}})
+
+	if body := getBody(t, h, "/achievements"); strings.Contains(body, "報酬: ") {
+		t.Error("body shows a reward line for an achievement without a reward")
+	}
+}
+
+func TestGetAchievements_ShowsEmptyState(t *testing.T) {
+	body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements")
+
+	if !strings.Contains(body, "未達成の実績がありません") {
+		t.Error("body does not say that there are no unachieved achievements")
+	}
+	if strings.Contains(body, "達成済み") {
+		t.Error("body shows the achieved section without achieved achievements")
+	}
+}
+
+func TestGetAchievements_Returns500WhenServiceFails(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{err: errors.New("db down")})
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/achievements", nil))
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", w.Code)
+	}
+}
+
+func TestGetAchievements_HasAddForm(t *testing.T) {
+	body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements")
+
+	assertInOrder(t, body,
+		`<form class="add-form" method="post" action="/achievements"`,
+		`name="type"`, `<option value="level">総合レベル</option>`,
+		`name="target"`, `name="reward"`, `<button class="primary-btn" type="submit">追加</button>`)
+}
+
+func TestPostAchievements_AddsAndRedirects(t *testing.T) {
+	var gotType, gotReward string
+	var gotTarget int
+	h := newAchievementHandler(achievementServiceStub{
+		addFn: func(_ context.Context, typ string, target int, reward string) error {
+			gotType, gotTarget, gotReward = typ, target, reward
+			return nil
+		},
+	})
+
+	w := postForm(h, "/achievements", "type=level&target=100&reward=旅行に行く")
+
+	assertRedirect(t, w, "/achievements?notice=added")
+	if gotType != "level" || gotTarget != 100 || gotReward != "旅行に行く" {
+		t.Errorf("Add called with (%q, %d, %q), want (level, 100, 旅行に行く)", gotType, gotTarget, gotReward)
+	}
+}
+
+func TestPostAchievements_ErrorStatus(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		addFn: func(context.Context, string, int, string) error { return errors.New("db down") },
+	})
+
+	if w := postForm(h, "/achievements", "type=level&target=100"); w.Code != http.StatusInternalServerError {
+		t.Errorf("service failure: expected status 500, got %d", w.Code)
+	}
+	if w := postForm(h, "/achievements", "target=%zz"); w.Code != http.StatusBadRequest {
+		t.Errorf("unreadable form: expected status 400, got %d", w.Code)
+	}
+}
+
+func assertRedirect(t *testing.T, w *httptest.ResponseRecorder, wantLocation string) {
+	t.Helper()
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("expected status 303, got %d", w.Code)
+	}
+	if location := w.Header().Get("Location"); location != wantLocation {
+		t.Fatalf("Location = %q, want %q", location, wantLocation)
+	}
+}
+
+func TestPostAchievements_ShowsErrorsUnderTheirInputs(t *testing.T) {
+	const (
+		typeInput   = `name="type"`
+		targetInput = `name="target"`
+		rewardInput = `name="reward"`
+		addButton   = ">追加</button>"
+	)
+	tests := []struct {
+		name string
+		err  *service.AchievementInputError
+		want []string
+	}{
+		{"条件", &service.AchievementInputError{Type: service.ErrAchievementTypeInvalid},
+			[]string{typeInput, "条件を選んでください", targetInput}},
+		{"目標値の範囲", &service.AchievementInputError{Target: service.ErrTargetOutOfRange},
+			[]string{targetInput, "1〜9999の整数を入力してください", rewardInput}},
+		{"達成済みの目標値", &service.AchievementInputError{Target: service.ErrTargetAlreadyReached},
+			[]string{targetInput, "すでに達成しています", rewardInput}},
+		{"報酬", &service.AchievementInputError{Reward: service.ErrRewardTooLong},
+			[]string{rewardInput, "報酬は50文字以内にしてください", addButton}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newAchievementHandler(achievementServiceStub{
+				list:  model.AchievementList{Unachieved: []model.Achievement{{ID: 1, Target: 77}}},
+				addFn: func(context.Context, string, int, string) error { return tt.err },
+			})
+
+			w := postForm(h, "/achievements", "type=level&target=abc&reward=旅行に行く")
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected status 200, got %d", w.Code)
+			}
+			body := w.Body.String()
+			assertInOrder(t, body, append([]string{"総合 Lv.77 に到達", `class="add-form"`}, tt.want...)...)
+			assertInOrder(t, body, `class="add-form"`, `value="abc"`, `value="旅行に行く"`)
+			if n := strings.Count(body, `class="field-error"`); n != 1 {
+				t.Errorf("%d errors are shown, want 1", n)
+			}
+		})
+	}
+}
+
+func TestPostAchievements_TreatsNonIntegerTargetAsOutOfRange(t *testing.T) {
+	for _, target := range []string{"", "abc", "1.5", "99999999999999999999"} {
+		t.Run(target, func(t *testing.T) {
+			var got int
+			h := newAchievementHandler(achievementServiceStub{
+				addFn: func(_ context.Context, _ string, target int, _ string) error {
+					got = target
+					return &service.AchievementInputError{Target: service.ErrTargetOutOfRange}
+				},
+			})
+
+			postForm(h, "/achievements", "type=level&target="+target)
+
+			if 1 <= got && got <= 9999 {
+				t.Errorf("Add called with target %d, want one out of range", got)
+			}
+		})
+	}
+}
+
+func TestGetAchievements_OnlyUnachievedRewardsAreEditable(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Unachieved: []model.Achievement{{ID: 1, Target: 100, Reward: "旅行"}},
+		Achieved:   []model.Achievement{{ID: 2, Target: 5, Reward: "本", AchievedDate: "2026-02-01"}},
+	}})
+
+	body := getBody(t, h, "/achievements")
+
+	assertInOrder(t, body, `action="/achievements/1/reward"`, `name="reward" value="旅行"`, ">保存</button>")
+	if strings.Contains(body, "/achievements/2/reward") {
+		t.Error("the reward of an achieved achievement is editable")
+	}
+}
+
+func TestPostAchievementReward_UpdatesAndRedirects(t *testing.T) {
+	var gotID int64
+	var gotReward string
+	h := newAchievementHandler(achievementServiceStub{
+		updateRewardFn: func(_ context.Context, id int64, reward string) error {
+			gotID, gotReward = id, reward
+			return nil
+		},
+	})
+
+	w := postForm(h, "/achievements/3/reward", "reward=旅行に行く")
+
+	assertRedirect(t, w, "/achievements?notice=saved")
+	if gotID != 3 || gotReward != "旅行に行く" {
+		t.Errorf("UpdateReward called with (%d, %q), want (3, 旅行に行く)", gotID, gotReward)
+	}
+}
+
+func TestPostAchievementReward_ShowsErrorUnderItsInput(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		list: model.AchievementList{Unachieved: []model.Achievement{
+			{ID: 1, Target: 20, Reward: "本"},
+			{ID: 3, Target: 100, Reward: "旅行"},
+			{ID: 4, Target: 200, Reward: "寿司"},
+		}},
+		updateRewardFn: func(context.Context, int64, string) error { return service.ErrRewardTooLong },
+	})
+
+	w := postForm(h, "/achievements/3/reward", "reward=長すぎる報酬")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	assertInOrder(t, body, `value="本"`, "総合 Lv.100 に到達", `value="長すぎる報酬"`,
+		"報酬は50文字以内にしてください", "総合 Lv.200 に到達", `value="寿司"`)
+	if n := strings.Count(body, `class="field-error"`); n != 1 {
+		t.Errorf("%d errors are shown, want 1", n)
+	}
+}
+
+func TestPostAchievementReward_RedirectsWithErrorWhenNotEditable(t *testing.T) {
+	tests := []struct {
+		err          error
+		wantLocation string
+		wantMsg      string
+	}{
+		{service.ErrAlreadyAchieved, "/achievements?error=achievement-achieved", "この実績はすでに達成したため、報酬を変更できません"},
+		{service.ErrAchievementNotFound, "/achievements?error=achievement-deleted", "この実績はすでに削除されています"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.wantLocation, func(t *testing.T) {
+			h := newAchievementHandler(achievementServiceStub{
+				updateRewardFn: func(context.Context, int64, string) error { return fmt.Errorf("update: %w", tt.err) },
+			})
+
+			assertRedirect(t, postForm(h, "/achievements/3/reward", "reward=旅行"), tt.wantLocation)
+
+			assertInOrder(t, getBody(t, h, tt.wantLocation), "<main>", tt.wantMsg, "未達成")
+		})
+	}
+}
+
+func TestPostAchievementReward_ErrorStatus(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{
+		updateRewardFn: func(context.Context, int64, string) error { return errors.New("db down") },
+	})
+	tests := []struct {
+		name, path, form string
+		want             int
+	}{
+		{"id が数値でない", "/achievements/abc/reward", "reward=旅行", http.StatusBadRequest},
+		{"フォームを読めない", "/achievements/3/reward", "reward=%zz", http.StatusBadRequest},
+		{"保存に失敗", "/achievements/3/reward", "reward=旅行", http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := postForm(h, tt.path, tt.form); w.Code != tt.want {
+				t.Errorf("expected status %d, got %d", tt.want, w.Code)
+			}
+		})
+	}
+}
+
+func TestGetAchievements_DeleteButtonsAskForConfirmation(t *testing.T) {
+	h := newAchievementHandler(achievementServiceStub{list: model.AchievementList{
+		Unachieved: []model.Achievement{{ID: 1, Target: 100}},
+		Achieved:   []model.Achievement{{ID: 2, Target: 5, AchievedDate: "2026-02-01"}},
+	}})
+
+	body := getBody(t, h, "/achievements")
+
+	assertInOrder(t, body,
+		`action="/achievements/1/delete"`, "confirm('「総合 Lv.100 に到達」を削除しますか？')", ">削除</button>",
+		`action="/achievements/2/delete"`, "confirm('「総合 Lv.5 に到達」を削除しますか？')", ">削除</button>")
+}
+
+func TestPostAchievementDelete(t *testing.T) {
+	tests := []struct {
+		name         string
+		err          error
+		wantStatus   int
+		wantLocation string
+	}{
+		{"成功", nil, http.StatusSeeOther, "/achievements?notice=deleted"},
+		{"すでに削除", fmt.Errorf("delete: %w", service.ErrAchievementNotFound), http.StatusSeeOther, "/achievements?error=achievement-deleted"},
+		{"失敗", errors.New("db down"), http.StatusInternalServerError, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotID int64
+			h := newAchievementHandler(achievementServiceStub{
+				deleteFn: func(_ context.Context, id int64) error { gotID = id; return tt.err },
+			})
+
+			w := postForm(h, "/achievements/3/delete", "")
+
+			if w.Code != tt.wantStatus || w.Header().Get("Location") != tt.wantLocation {
+				t.Errorf("got %d %q, want %d %q", w.Code, w.Header().Get("Location"), tt.wantStatus, tt.wantLocation)
+			}
+			if gotID != 3 {
+				t.Errorf("Delete called with id %d, want 3", gotID)
+			}
+		})
+	}
+}
+
+func TestPostAchievementDelete_ReturnsBadRequestForInvalidID(t *testing.T) {
+	if w := postForm(newAchievementHandler(achievementServiceStub{}), "/achievements/abc/delete", ""); w.Code != http.StatusBadRequest {
+		t.Errorf("expected status 400, got %d", w.Code)
+	}
+}
+
+func TestGetAchievements_ShowsNoticeAtTheTop(t *testing.T) {
+	tests := []struct {
+		notice  string
+		wantMsg string
+	}{
+		{"added", "追加しました"},
+		{"saved", "保存しました"},
+		{"deleted", "削除しました"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.notice, func(t *testing.T) {
+			body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements?notice="+tt.notice)
+
+			assertInOrder(t, body, "<main>", `role="status">`+tt.wantMsg, "未達成")
+		})
+	}
+}
+
+func TestGetAchievements_IgnoresUnknownMessageKeys(t *testing.T) {
+	body := getBody(t, newAchievementHandler(achievementServiceStub{}), "/achievements?notice=foo&error=<script>")
+
+	for _, unwanted := range []string{`role="status"`, `role="alert"`, "<script>"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("body contains %q", unwanted)
+		}
+	}
+}

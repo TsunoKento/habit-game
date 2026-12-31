@@ -17,15 +17,17 @@ import (
 )
 
 type Handler struct {
-	tmpl             *template.Template
-	historyTmpl      *template.Template
-	settingsTmpl     *template.Template
-	dayTmpl          *template.Template
-	notFoundTmpl     *template.Template
-	service          service.HabitService
-	habitDoneService HabitDoneService
-	expService       ExpService
-	historyService   HistoryService
+	tmpl               *template.Template
+	historyTmpl        *template.Template
+	settingsTmpl       *template.Template
+	dayTmpl            *template.Template
+	achievementsTmpl   *template.Template
+	notFoundTmpl       *template.Template
+	service            service.HabitService
+	habitDoneService   HabitDoneService
+	expService         ExpService
+	historyService     HistoryService
+	achievementService AchievementService
 }
 
 type ExpService interface {
@@ -46,15 +48,17 @@ type HabitDoneService interface {
 }
 
 type Deps struct {
-	Tmpl           *template.Template
-	HistoryTmpl    *template.Template
-	SettingsTmpl   *template.Template
-	DayTmpl        *template.Template
-	NotFoundTmpl   *template.Template
-	Service        service.HabitService
-	DoneService    HabitDoneService
-	ExpService     ExpService
-	HistoryService HistoryService
+	Tmpl               *template.Template
+	HistoryTmpl        *template.Template
+	SettingsTmpl       *template.Template
+	DayTmpl            *template.Template
+	AchievementsTmpl   *template.Template
+	NotFoundTmpl       *template.Template
+	Service            service.HabitService
+	DoneService        HabitDoneService
+	ExpService         ExpService
+	HistoryService     HistoryService
+	AchievementService AchievementService
 }
 
 var weekdays = [7]string{"日", "月", "火", "水", "木", "金", "土"}
@@ -66,15 +70,17 @@ func formatDate(t time.Time) string {
 
 func New(d Deps) http.Handler {
 	h := &Handler{
-		tmpl:             d.Tmpl,
-		historyTmpl:      d.HistoryTmpl,
-		settingsTmpl:     d.SettingsTmpl,
-		dayTmpl:          d.DayTmpl,
-		notFoundTmpl:     d.NotFoundTmpl,
-		service:          d.Service,
-		habitDoneService: d.DoneService,
-		expService:       d.ExpService,
-		historyService:   d.HistoryService,
+		tmpl:               d.Tmpl,
+		historyTmpl:        d.HistoryTmpl,
+		settingsTmpl:       d.SettingsTmpl,
+		dayTmpl:            d.DayTmpl,
+		achievementsTmpl:   d.AchievementsTmpl,
+		notFoundTmpl:       d.NotFoundTmpl,
+		service:            d.Service,
+		habitDoneService:   d.DoneService,
+		expService:         d.ExpService,
+		historyService:     d.HistoryService,
+		achievementService: d.AchievementService,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.handleDashboard)
@@ -85,15 +91,20 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /settings", h.handleSettings)
 	mux.HandleFunc("POST /settings", h.handleUpdateSettings)
 	mux.HandleFunc("POST /settings/distribute", h.handleDistribute)
+	mux.HandleFunc("GET /achievements", h.handleAchievements)
+	mux.HandleFunc("POST /achievements", h.handleAddAchievement)
+	mux.HandleFunc("POST /achievements/{id}/reward", h.handleUpdateReward)
+	mux.HandleFunc("POST /achievements/{id}/delete", h.handleDeleteAchievement)
 	mux.HandleFunc("POST /habits", h.handleAddHabit)
 	mux.HandleFunc("POST /habits/{id}/delete", h.handleDeleteHabit)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
-// settingsNotices maps the notice query parameter that a successful settings
-// action redirects with to the message shown at the top of the settings page.
-var settingsNotices = map[string]string{
+// notices maps the notice query parameter that a successful action on the
+// settings or achievements page redirects with to the message shown at the
+// top of that page.
+var notices = map[string]string{
 	"added":       "追加しました",
 	"deleted":     "削除しました",
 	"saved":       "保存しました",
@@ -121,7 +132,7 @@ func redirectIfHabitsChanged(w http.ResponseWriter, r *http.Request, err error) 
 func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	h.renderCurrentSettings(w, r, model.SettingsData{
-		Notice: settingsNotices[query.Get("notice")],
+		Notice: notices[query.Get("notice")],
 		Error:  settingsErrors[query.Get("error")],
 	})
 }
@@ -220,7 +231,7 @@ func (h *Handler) handleAddHabit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteHabit(w http.ResponseWriter, r *http.Request) {
-	habitID, ok := parseHabitID(w, r)
+	habitID, ok := parseID(w, r)
 	if !ok {
 		return
 	}
@@ -304,15 +315,15 @@ func (h *Handler) renderCurrentSettings(w http.ResponseWriter, r *http.Request, 
 	render(w, h.settingsTmpl, data)
 }
 
-// parseHabitID parses the {id} path value. On failure it writes a 400
+// parseID parses the {id} path value. On failure it writes a 400
 // response and returns false.
-func parseHabitID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, "invalid habit id", http.StatusBadRequest)
+		http.Error(w, "invalid id", http.StatusBadRequest)
 		return 0, false
 	}
-	return habitID, true
+	return id, true
 }
 
 func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -353,7 +364,15 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	achieved, err := h.justAchieved(r)
+	if err != nil {
+		log.Printf("find just achieved error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
 	data := model.DashboardData{
+		Achieved:   achieved,
 		Today:      formatDate(time.Now()),
 		TotalLevel: expResult.Level,
 		TotalExp:   expResult.TotalExp,
@@ -370,13 +389,20 @@ var doneErrors = map[string]string{
 	"habit-deleted": "この習慣は削除されたため、達成できません",
 }
 
-// redirectAfterDoneChange redirects back to page after done. A habit
-// deleted since the page was opened is reported on that page instead of as
-// an error page.
-func redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action, page string) {
+// redirectAfterDoneChange judges the achievements after done and redirects
+// back to page. A habit deleted since the page was opened is reported on that
+// page instead of as an error page.
+func (h *Handler) redirectAfterDoneChange(w http.ResponseWriter, r *http.Request, err error, action, page string) {
 	switch {
 	case err == nil:
-		http.Redirect(w, r, page, http.StatusSeeOther)
+		// The record stays even if this fails: the next done judges again.
+		ids, err := h.achievementService.AchieveReached(r.Context())
+		if err != nil {
+			log.Printf("achieve reached achievements error: %v", err)
+			http.Error(w, "failed to update achievements", http.StatusInternalServerError)
+			return
+		}
+		http.Redirect(w, r, page+achievedQuery(ids), http.StatusSeeOther)
 	case errors.Is(err, service.ErrHabitNotFound):
 		http.Redirect(w, r, page+"?error=habit-deleted", http.StatusSeeOther)
 	default:
@@ -399,13 +425,13 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleHabitDone(w http.ResponseWriter, r *http.Request) {
-	habitID, ok := parseHabitID(w, r)
+	habitID, ok := parseID(w, r)
 	if !ok {
 		return
 	}
 
 	err := h.habitDoneService.MarkDone(r.Context(), habitID)
-	redirectAfterDoneChange(w, r, err, "record habit completion", "/")
+	h.redirectAfterDoneChange(w, r, err, "record habit completion", "/")
 }
 
 // render はテンプレートを 200 で書き出す。
@@ -479,7 +505,15 @@ func (h *Handler) handleDay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	achieved, err := h.justAchieved(r)
+	if err != nil {
+		log.Printf("find just achieved error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
 	data := model.DayData{
+		Achieved: achieved,
 		Date:     formatDate(date),
 		DateKey:  date.Format(time.DateOnly),
 		MonthKey: date.Format(service.MonthLayout),
@@ -497,7 +531,7 @@ func (h *Handler) handleDayHabitDone(w http.ResponseWriter, r *http.Request) {
 	}
 	habitID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, "invalid habit id", http.StatusBadRequest)
+		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
@@ -506,5 +540,5 @@ func (h *Handler) handleDayHabitDone(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	redirectAfterDoneChange(w, r, err, "record habit completion on date", "/days/"+date.Format(time.DateOnly))
+	h.redirectAfterDoneChange(w, r, err, "record habit completion on date", "/days/"+date.Format(time.DateOnly))
 }

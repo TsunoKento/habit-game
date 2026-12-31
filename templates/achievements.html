@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>実績 - 習慣レベル</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #fff;
+      color: #111;
+      min-height: 100vh;
+    }
+
+    header {
+      padding: 24px 16px 16px;
+      border-bottom: 1px solid #e5e5e5;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    header h1 {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .back-link,
+    .text-btn {
+      font-size: 0.75rem;
+      color: #9ca3af;
+    }
+
+    .back-link:hover,
+    .text-btn:hover {
+      color: #111;
+    }
+
+    .back-link {
+      display: inline-block;
+      margin-top: 4px;
+      text-decoration: none;
+    }
+
+    main {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 0 16px 40px;
+    }
+
+    .section-title {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #9ca3af;
+      padding: 16px 0 8px;
+    }
+
+    .notice,
+    .error {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 12px 0 0;
+    }
+
+    .error {
+      color: #dc2626;
+    }
+
+    .text-btn {
+      padding: 4px 0;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
+    .empty {
+      padding: 16px 0;
+      color: #9ca3af;
+    }
+
+    .achievement {
+      padding: 12px 0;
+      border-bottom: 1px solid #e5e5e5;
+    }
+
+    .achievement-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .achievement-title {
+      font-weight: 700;
+    }
+
+    .achieved .achievement-title {
+      color: #9ca3af;
+    }
+
+    .achievement-meta {
+      margin-top: 4px;
+      font-size: 0.75rem;
+      color: #9ca3af;
+    }
+
+    /* Inputs and the button sit on the first line. Errors go on the lines
+       below, so a long message never changes the column widths. */
+    .add-form {
+      display: grid;
+      grid-template-columns: auto 88px minmax(0, 1fr) auto;
+      gap: 4px 12px;
+      padding: 0 0 12px;
+      border-bottom: 1px solid #e5e5e5;
+    }
+
+    .add-form .field { display: contents; }
+    .add-form .input,
+    .add-form .primary-btn { grid-row: 1; }
+    #type-error { grid-column: 1 / -1; }
+    #target-error { grid-column: 2 / -1; }
+    #reward-error { grid-column: 3 / -1; }
+
+    .reward-form {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .reward-label {
+      font-size: 0.75rem;
+      line-height: 32px;
+      color: #9ca3af;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .reward-field {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .input {
+      width: 100%;
+      height: 32px;
+      padding: 4px 8px;
+      font-family: inherit;
+      font-size: 1rem;
+      color: #111;
+      background: #fff;
+      border: 1px solid #e5e5e5;
+    }
+
+    .target-input {
+      text-align: right;
+    }
+
+    .input[aria-invalid="true"] {
+      border-color: #dc2626;
+    }
+
+    .field-error {
+      font-size: 0.75rem;
+      color: #dc2626;
+    }
+
+    .input:focus {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
+    }
+
+    .plain-btn,
+    .primary-btn {
+      height: 32px;
+      padding: 0 20px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .plain-btn {
+      background: #fff;
+      color: #111;
+      border: 1px solid #e5e5e5;
+    }
+
+    .plain-btn:hover {
+      border-color: #111;
+    }
+
+    .primary-btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+    }
+
+    .primary-btn:hover {
+      background: #1d4ed8;
+    }
+
+    .primary-btn:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>実績</h1>
+    <a class="back-link" href="/">ダッシュボードに戻る</a>
+  </header>
+
+  <main>
+    {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    <p class="section-title">未達成</p>
+    {{range .Unachieved}}
+    <div class="achievement">
+      <div class="achievement-line">
+        <span class="achievement-title">{{.Title}}</span>
+        <form method="post" action="/achievements/{{.ID}}/delete">
+          <button class="text-btn" type="submit" onclick="return confirm('「{{.Title}}」を削除しますか？')">削除</button>
+        </form>
+      </div>
+      <p class="achievement-meta">現在 Lv.{{$.Level}}</p>
+      {{$failed := eq .ID $.EditedID}}
+      <form class="reward-form" method="post" action="/achievements/{{.ID}}/reward" novalidate>
+        <span class="reward-label">報酬</span>
+        <div class="field reward-field">
+          <input class="input" type="text" name="reward" value="{{if $failed}}{{$.EditedReward}}{{else}}{{.Reward}}{{end}}" aria-label="{{.Title}}の報酬" placeholder="報酬（任意）"{{if $failed}} aria-invalid="true" aria-describedby="edit-error"{{end}}>
+          {{if $failed}}<p class="field-error" id="edit-error">{{$.EditError}}</p>{{end}}
+        </div>
+        <button class="plain-btn" type="submit">保存</button>
+      </form>
+    </div>
+    {{else}}
+    <p class="empty">未達成の実績がありません</p>
+    {{end}}
+
+    <p class="section-title">実績を追加</p>
+    <form class="add-form" method="post" action="/achievements" novalidate>
+      <div class="field">
+        <select class="input" name="type" aria-label="条件"{{if .TypeError}} aria-invalid="true" aria-describedby="type-error"{{end}}>
+          <option value="level">総合レベル</option>
+        </select>
+        {{with .TypeError}}<p class="field-error" id="type-error">{{.}}</p>{{end}}
+      </div>
+      <div class="field">
+        <input class="input target-input" type="number" name="target" value="{{.NewTarget}}" min="1" max="9999" aria-label="目標値" placeholder="目標値"{{if .TargetError}} aria-invalid="true" aria-describedby="target-error"{{end}}>
+        {{with .TargetError}}<p class="field-error" id="target-error">{{.}}</p>{{end}}
+      </div>
+      <div class="field reward-field">
+        <input class="input" type="text" name="reward" value="{{.NewReward}}" aria-label="報酬" placeholder="報酬（任意）"{{if .RewardError}} aria-invalid="true" aria-describedby="reward-error"{{end}}>
+        {{with .RewardError}}<p class="field-error" id="reward-error">{{.}}</p>{{end}}
+      </div>
+      <button class="primary-btn" type="submit">追加</button>
+    </form>
+
+    {{if .Achieved}}
+    <p class="section-title">達成済み</p>
+    {{range .Achieved}}
+    <div class="achievement achieved">
+      <div class="achievement-line">
+        <span class="achievement-title">{{.Title}}</span>
+        <form method="post" action="/achievements/{{.ID}}/delete">
+          <button class="text-btn" type="submit" onclick="return confirm('「{{.Title}}」を削除しますか？')">削除</button>
+        </form>
+      </div>
+      <p class="achievement-meta">{{with .Reward}}報酬: {{.}} / {{end}}{{.AchievedDate}} に達成</p>
+    </div>
+    {{end}}
+    {{end}}
+  </main>
+</body>
+</html>

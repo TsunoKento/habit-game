@@ -991,6 +991,7 @@ func TestPostHabitDone_RedirectsToDashboard(t *testing.T) {
 				return nil
 			},
 		},
+		AchievementService: achievementServiceStub{},
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/habits/2/done", nil)
@@ -1483,10 +1484,11 @@ func newDayHandler(doneSvc habitDoneServiceStub) http.Handler {
 // newDayHandlerWithHabits は、FindAll が habits を返す過去日画面の handler を組み立てる。
 func newDayHandlerWithHabits(habits []model.Habit, doneSvc habitDoneServiceStub) http.Handler {
 	return handler.New(handler.Deps{
-		DayTmpl:      template.Must(template.ParseFS(templates.FS, "day.html")),
-		NotFoundTmpl: template.Must(template.ParseFS(templates.FS, "notfound.html")),
-		Service:      &mockHabitService{habits: habits},
-		DoneService:  doneSvc,
+		DayTmpl:            template.Must(template.ParseFS(templates.FS, "day.html")),
+		NotFoundTmpl:       template.Must(template.ParseFS(templates.FS, "notfound.html")),
+		Service:            &mockHabitService{habits: habits},
+		DoneService:        doneSvc,
+		AchievementService: achievementServiceStub{},
 	})
 }
 

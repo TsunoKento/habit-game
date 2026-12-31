@@ -45,6 +45,33 @@
 
 ---
 
+## achievements テーブル
+
+ユーザーが作成した実績と報酬を管理する。
+
+| カラム名 | 型 | 説明 |
+|---|---|---|
+| id | INTEGER | 主キー |
+| type | TEXT | 条件の種類（`level`: 総合レベル、`streak`: 連続日数） |
+| habit_id | INTEGER | habits.id への参照。`streak` の対象習慣（`level` では NULL） |
+| target | INTEGER | 目標値（レベルまたは日数） |
+| reward | TEXT | 報酬（報酬なしは空文字） |
+| created_at | DATETIME | 作成日時 |
+| achieved_at | DATETIME | 達成した日時（NULL は未達成） |
+
+### 制約
+
+- `type` は `level` か `streak` のみとし、`habit_id` は `streak` のとき必須、`level` のとき NULL とする
+
+### 備考
+
+- 連続日数の実績は #70 で追加する。それまで `type` が `streak` の行は作られない
+- 達成したことと達成日は `daily_records` から計算し直さず `achieved_at` に残す
+- `created_at`・`achieved_at` は UTC で保存する。達成日として表示・比較するときは JST の日付に換算する
+- 実績の削除は物理削除とする（ほかのテーブルから参照されないため）
+
+---
+
 ## schema_migrations テーブル
 
 適用済みのマイグレーションを管理する。アプリの起動時に作成し、`migrations/` のうち未適用のファイルだけをファイル名の順に適用する。
