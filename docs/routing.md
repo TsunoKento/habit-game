@@ -44,7 +44,7 @@
 
 `GET /history` は、クエリパラメータ `month`（`YYYY-MM`。例: `/history?month=2026-02`）で表示する月を切り替える。指定できるのは6か月前の月から当月までで、指定なしや範囲外・不正な値の扱いは `docs/specification.md` の 8.6 を参照。
 
-`POST /habits/:id/done`・`POST /days/:date/habits/:id/done` で実績を達成したときは、リダイレクト先に `?achieved={実績の id}` を付け（複数ならカンマ区切り。例: `/?achieved=3,5`）、その画面に達成した実績を表示する。存在しない id・未達成の実績の id・数値でない値は無視する。
+`POST /habits/:id/done`・`POST /days/:date/habits/:id/done` で実績を達成したときは、リダイレクト先に `?achieved={実績の id}` を付け（複数ならカンマ区切り。例: `/?achieved=3,5`）、その画面に達成した実績を表示する。存在しない id・未達成の実績の id・数値でない値は無視する。達成記録の保存後に実績の判定が失敗したときは、達成記録を残して HTTP 500 を返す。
 
 `POST /achievements`・`POST /achievements/:id/reward`・`POST /achievements/:id/delete` は、成功すると `/achievements?notice=added`・`/achievements?notice=saved`・`/achievements?notice=deleted` にリダイレクトする（完了メッセージは上の表と同じ）。失敗したときは次のとおり。
 
