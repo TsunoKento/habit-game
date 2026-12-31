@@ -26,10 +26,11 @@
 |---------|------|
 | 言語 | Go |
 | Web サーバ | net/http（標準ライブラリ） |
-| テンプレート | html/template |
+| テンプレート | html/template（React に移していない画面だけ） |
 | DB | SQLite |
 | DB アクセス | database/sql |
-| フロントエンド | HTML / CSS |
+| フロントエンド | React / TypeScript / MUI / React Router（画面を1つずつ移行中） |
+| フロントエンドのビルド・テスト | Vite / Vitest / Testing Library |
 | コンテナ | Docker（マルチステージビルド） |
 
 ## アーキテクチャ
@@ -45,7 +46,8 @@ habit-game/
 │   ├── repository/          # DB アクセス（SQLite操作）
 │   ├── model/               # データ構造
 │   └── db/                  # DB 接続・マイグレーション
-├── templates/               # HTML テンプレート
+├── web/                     # React の画面（ビルド結果を Go のバイナリに埋め込む）
+├── templates/               # 未移行の画面の HTML テンプレート
 ├── migrations/              # SQL マイグレーションファイル
 ├── Dockerfile
 └── docker-compose.yml
@@ -58,6 +60,9 @@ habit-game/
 docker compose --profile dev up watch
 
 # ブラウザで http://localhost:8080 にアクセス
+
+# 開発サーバを停止
+docker compose --profile dev down -v
 ```
 
 ## テスト
@@ -68,4 +73,7 @@ go test ./...
 
 # カバレッジ確認
 go test -cover ./...
+
+# フロントエンドのテスト
+docker compose run --rm web npm test
 ```

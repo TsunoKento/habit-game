@@ -726,11 +726,13 @@ URL はそのままで、HTTP ステータス 404 を返す（リダイレクト
 
 - 言語: Go
 - Webサーバ: `net/http`
-- テンプレート: `html/template`
+- テンプレート: `html/template`（React に移していない画面だけ → 10.8）
 - DB: SQLite
 - DBアクセス: `database/sql`
-- フロントエンド: HTML / CSS
-- JavaScript: 必要最小限（習慣・実績を削除するときの確認ダイアログのみ）
+- フロントエンド: React / TypeScript / MUI / React Router
+- フロントエンドのビルド・テスト: Vite / Vitest / Testing Library
+
+React の画面はビルドして Go のバイナリに埋め込み、Go が1つのポートで配信する。
 
 ---
 

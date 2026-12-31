@@ -14,10 +14,10 @@
 
 - **言語**: Go
 - **Web サーバ**: `net/http`
-- **テンプレート**: `html/template`
+- **テンプレート**: `html/template`（React に移していない画面だけ）
 - **DB**: SQLite
 - **DB アクセス**: `database/sql`
-- **フロントエンド**: HTML / CSS（JavaScript は最小限）
+- **フロントエンド**: React / TypeScript / MUI / React Router（ビルドは Vite、テストは Vitest と Testing Library）。画面を1つずつ移行中（→ `docs/specification.md` の 10.8）
 - **コンテナ**: Docker（マルチステージビルド、CGO 対応）
 
 ---
@@ -33,7 +33,11 @@ habit-game/
 │   ├── repository/    # DB アクセス
 │   ├── model/         # データ構造
 │   └── db/            # DB 接続・マイグレーション
-├── templates/         # HTML テンプレート（CSS は各テンプレートの <style> に書く）
+├── web/               # React の画面
+│   ├── src/
+│   ├── dist/          # ビルド結果（.gitkeep 以外はコミットしない）
+│   └── embed.go       # dist を Go のバイナリに埋め込む
+├── templates/         # 未移行の画面の HTML テンプレート（CSS は各テンプレートの <style> に書く）
 ├── migrations/        # SQL マイグレーションファイル
 ├── Dockerfile
 ├── docker-compose.yml
@@ -83,7 +87,8 @@ PR は一度に読み切れる大きさに保つ。単独でリリースでき�
 - **`internal/service/`**: ビジネスロジックのユニットテストを必ず書く
 - **`internal/repository/`**: SQLite を使ったインテグレーションテストを書く（モックは使わない）
 - **`internal/handler/`**: `httptest` を使ったハンドラテストを書く
-- テストファイルは `*_test.go` の命名規則に従う
+- **`web/`**: Testing Library で、画面に表示される内容と操作のテストを書く（`*.test.tsx`）。handler のテストは `fstest.MapFS` をビルド結果の代わりに渡し、Node なしで動くようにする
+- Go のテストファイルは `*_test.go` の命名規則に従う
 
 ```bash
 # テスト実行
@@ -95,14 +100,26 @@ go test ./internal/service/...
 # カバレッジ確認
 go test -cover ./...
 
-# 開発サーバ起動（air ホットリロード）
+# フロントのテスト
+docker compose run --rm web npm test
+
+# フロントの型チェック
+docker compose run --rm web npm run typecheck
+
+# 開発サーバ起動（Go と React の変更を自動でビルドする）
 docker compose --profile dev up watch
 
-# 開発サーバ停止
-docker compose --profile dev down
+# React のビルドのログ（変更が反映されないときに見る）
+docker compose --profile dev logs web
+
+# 開発サーバ停止（-v は node_modules のボリュームも消す。./data の記録は消えない）
+docker compose --profile dev down -v
+
+# web/package.json の依存を変えた後の起動
+docker compose --profile dev up --build -V watch
 ```
 
-> **注意**: 開発中は `watch` サービス（air）を使う。コード変更時に自動リビルドされるため、手動で `--build` し直す必要がない。
+> **注意**: 開発中は `watch` サービスを使う。React の変更は `web` サービス（`vite build --watch`）が `web/dist` にビルドし、それを検知した air が Go を作り直す。手動で `--build` し直す必要はないが、ブラウザの再読み込みは手動で行う。
 
 ---
 
