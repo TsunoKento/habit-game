@@ -1,0 +1,84 @@
+package repository_test
+
+import (
+	"context"
+	"database/sql"
+	"slices"
+	"testing"
+	"time"
+
+	"habit-game/internal/db"
+	"habit-game/internal/model"
+	"habit-game/internal/repository"
+	"habit-game/migrations"
+)
+
+// newAchievementRepository returns a repository on an empty in-memory
+// database, along with its connection for preparing rows.
+func newAchievementRepository(t *testing.T) (*repository.SQLiteAchievementRepository, *sql.DB) {
+	t.Helper()
+	conn, err := db.Open(":memory:", migrations.FS)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return repository.NewSQLiteAchievementRepository(conn), conn
+}
+
+func mustExec(t *testing.T, conn *sql.DB, query string) {
+	t.Helper()
+	if _, err := conn.Exec(query); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func achievementIDs(achievements []model.Achievement) []int64 {
+	ids := make([]int64, len(achievements))
+	for i, a := range achievements {
+		ids[i] = a.ID
+	}
+	return ids
+}
+
+func TestAchievementRepository_FindUnachieved_ReturnsOldestFirst(t *testing.T) {
+	repo, conn := newAchievementRepository(t)
+	mustExec(t, conn, `INSERT INTO achievements (id, type, target, reward, achieved_at) VALUES
+		(1, 'level', 50, '旅行', NULL),
+		(2, 'level', 5, '', '2026-01-01 00:00:00'),
+		(3, 'level', 20, '', NULL)`)
+
+	got, err := repo.FindUnachieved(context.Background())
+
+	if err != nil {
+		t.Fatalf("FindUnachieved: %v", err)
+	}
+	want := []model.Achievement{{ID: 1, Target: 50, Reward: "旅行"}, {ID: 3, Target: 20}}
+	if !slices.Equal(got, want) {
+		t.Errorf("FindUnachieved = %+v, want %+v", got, want)
+	}
+}
+
+func TestAchievementRepository_FindAchieved_ReturnsNewestFirst(t *testing.T) {
+	repo, conn := newAchievementRepository(t)
+	mustExec(t, conn, `INSERT INTO achievements (id, type, target, reward, achieved_at) VALUES
+		(1, 'level', 5, '', '2026-01-02 00:00:00'),
+		(2, 'level', 5, '本', '2026-01-01 15:30:00'),
+		(3, 'level', 5, '', '2026-01-02 00:00:00'),
+		(4, 'level', 9, '', NULL)`)
+
+	got, err := repo.FindAchieved(context.Background())
+
+	if err != nil {
+		t.Fatalf("FindAchieved: %v", err)
+	}
+	if ids := achievementIDs(got); !slices.Equal(ids, []int64{3, 1, 2}) {
+		t.Fatalf("ids = %v, want [3 1 2]", ids)
+	}
+	last := got[2]
+	if last.Target != 5 || last.Reward != "本" {
+		t.Errorf("achievement 2 = %+v, want target 5 and reward 本", last)
+	}
+	if want := time.Date(2026, 1, 1, 15, 30, 0, 0, time.UTC); !last.AchievedAt.Equal(want) {
+		t.Errorf("AchievedAt = %v, want %v", last.AchievedAt, want)
+	}
+}

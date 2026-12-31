@@ -30,6 +30,7 @@ func main() {
 	historyTmpl := template.Must(template.ParseFS(templates.FS, "history.html"))
 	settingsTmpl := template.Must(template.ParseFS(templates.FS, "settings.html"))
 	dayTmpl := template.Must(template.ParseFS(templates.FS, "day.html"))
+	achievementsTmpl := template.Must(template.ParseFS(templates.FS, "achievements.html"))
 	notFoundTmpl := template.Must(template.ParseFS(templates.FS, "notfound.html"))
 
 	habitRepository := repository.NewSQLiteHabitRepository(conn)
@@ -40,16 +41,20 @@ func main() {
 	expService := service.NewExpService(dailyRecordRepo)
 	historyService := service.NewHistoryService(habitService, dailyRecordRepo, nil)
 
+	achievementService := service.NewAchievementService(repository.NewSQLiteAchievementRepository(conn), expService)
+
 	h := handler.New(handler.Deps{
-		Tmpl:           indexTmpl,
-		HistoryTmpl:    historyTmpl,
-		SettingsTmpl:   settingsTmpl,
-		DayTmpl:        dayTmpl,
-		NotFoundTmpl:   notFoundTmpl,
-		Service:        habitService,
-		DoneService:    habitDoneService,
-		ExpService:     expService,
-		HistoryService: historyService,
+		Tmpl:               indexTmpl,
+		HistoryTmpl:        historyTmpl,
+		SettingsTmpl:       settingsTmpl,
+		DayTmpl:            dayTmpl,
+		AchievementsTmpl:   achievementsTmpl,
+		NotFoundTmpl:       notFoundTmpl,
+		Service:            habitService,
+		DoneService:        habitDoneService,
+		ExpService:         expService,
+		HistoryService:     historyService,
+		AchievementService: achievementService,
 	})
 
 	addr := ":8080"

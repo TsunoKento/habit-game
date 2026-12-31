@@ -17,15 +17,17 @@ import (
 )
 
 type Handler struct {
-	tmpl             *template.Template
-	historyTmpl      *template.Template
-	settingsTmpl     *template.Template
-	dayTmpl          *template.Template
-	notFoundTmpl     *template.Template
-	service          service.HabitService
-	habitDoneService HabitDoneService
-	expService       ExpService
-	historyService   HistoryService
+	tmpl               *template.Template
+	historyTmpl        *template.Template
+	settingsTmpl       *template.Template
+	dayTmpl            *template.Template
+	achievementsTmpl   *template.Template
+	notFoundTmpl       *template.Template
+	service            service.HabitService
+	habitDoneService   HabitDoneService
+	expService         ExpService
+	historyService     HistoryService
+	achievementService AchievementService
 }
 
 type ExpService interface {
@@ -46,15 +48,17 @@ type HabitDoneService interface {
 }
 
 type Deps struct {
-	Tmpl           *template.Template
-	HistoryTmpl    *template.Template
-	SettingsTmpl   *template.Template
-	DayTmpl        *template.Template
-	NotFoundTmpl   *template.Template
-	Service        service.HabitService
-	DoneService    HabitDoneService
-	ExpService     ExpService
-	HistoryService HistoryService
+	Tmpl               *template.Template
+	HistoryTmpl        *template.Template
+	SettingsTmpl       *template.Template
+	DayTmpl            *template.Template
+	AchievementsTmpl   *template.Template
+	NotFoundTmpl       *template.Template
+	Service            service.HabitService
+	DoneService        HabitDoneService
+	ExpService         ExpService
+	HistoryService     HistoryService
+	AchievementService AchievementService
 }
 
 var weekdays = [7]string{"日", "月", "火", "水", "木", "金", "土"}
@@ -66,15 +70,17 @@ func formatDate(t time.Time) string {
 
 func New(d Deps) http.Handler {
 	h := &Handler{
-		tmpl:             d.Tmpl,
-		historyTmpl:      d.HistoryTmpl,
-		settingsTmpl:     d.SettingsTmpl,
-		dayTmpl:          d.DayTmpl,
-		notFoundTmpl:     d.NotFoundTmpl,
-		service:          d.Service,
-		habitDoneService: d.DoneService,
-		expService:       d.ExpService,
-		historyService:   d.HistoryService,
+		tmpl:               d.Tmpl,
+		historyTmpl:        d.HistoryTmpl,
+		settingsTmpl:       d.SettingsTmpl,
+		dayTmpl:            d.DayTmpl,
+		achievementsTmpl:   d.AchievementsTmpl,
+		notFoundTmpl:       d.NotFoundTmpl,
+		service:            d.Service,
+		habitDoneService:   d.DoneService,
+		expService:         d.ExpService,
+		historyService:     d.HistoryService,
+		achievementService: d.AchievementService,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.handleDashboard)
@@ -85,6 +91,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /settings", h.handleSettings)
 	mux.HandleFunc("POST /settings", h.handleUpdateSettings)
 	mux.HandleFunc("POST /settings/distribute", h.handleDistribute)
+	mux.HandleFunc("GET /achievements", h.handleAchievements)
 	mux.HandleFunc("POST /habits", h.handleAddHabit)
 	mux.HandleFunc("POST /habits/{id}/delete", h.handleDeleteHabit)
 	mux.HandleFunc("POST /habits/{id}/done", h.handleHabitDone)
