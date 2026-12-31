@@ -20,6 +20,7 @@ describe.each(["/no-such-page", "/days/2999-01-01", "/days/not-a-date"])("%s を
   test("URL を変えない", () => {
     expect(window.location.pathname).toBe(path);
   });
+
   test("アプリ名と、全画面へのタブを表示する", () => {
     const header = within(screen.getByRole("banner"));
 
